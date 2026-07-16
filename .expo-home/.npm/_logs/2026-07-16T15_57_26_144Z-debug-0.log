@@ -1,0 +1,23 @@
+0 verbose cli /Users/haneef1/.nvm/versions/node/v24.18.0/bin/node /Users/haneef1/.nvm/versions/node/v24.18.0/lib/node_modules/npm/bin/npm-cli.js
+1 info using npm@11.16.0
+2 info using node@v24.18.0
+3 silly config load:file:/Users/haneef1/.nvm/versions/node/v24.18.0/lib/node_modules/npm/npmrc
+4 silly config load:file:/Users/haneef1/Documents/MoneyOS/.npmrc
+5 silly config load:file:/Users/haneef1/Documents/MoneyOS/.expo-home/.npmrc
+6 silly config load:file:/Users/haneef1/.nvm/versions/node/v24.18.0/etc/npmrc
+7 verbose title npm exec expo-doctor
+8 verbose argv "exec" "--" "expo-doctor"
+9 verbose logfile logs-max:10 dir:/Users/haneef1/Documents/MoneyOS/.expo-home/.npm/_logs/2026-07-16T15_57_26_144Z-
+10 verbose logfile /Users/haneef1/Documents/MoneyOS/.expo-home/.npm/_logs/2026-07-16T15_57_26_144Z-debug-0.log
+11 silly logfile start cleaning logs, removing 1 files
+12 silly logfile done cleaning log files
+13 silly packumentCache heap:4496293888 maxSize:1124073472 maxEntrySize:562036736
+14 http fetch GET 200 https://registry.npmjs.org/expo-doctor 701ms (cache revalidated)
+15 silly packumentCache heap:4496293888 maxSize:1124073472 maxEntrySize:562036736
+16 silly packumentCache heap:4496293888 maxSize:1124073472 maxEntrySize:562036736
+17 verbose cwd /Users/haneef1/Documents/MoneyOS
+18 verbose os Darwin 25.5.0
+19 verbose node v24.18.0
+20 verbose npm  v11.16.0
+21 verbose exit 0
+22 info ok

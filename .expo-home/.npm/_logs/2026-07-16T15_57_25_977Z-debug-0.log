@@ -1,0 +1,19 @@
+0 verbose cli /Users/haneef1/.nvm/versions/node/v24.18.0/bin/node /Users/haneef1/.nvm/versions/node/v24.18.0/lib/node_modules/npm/bin/npm-cli.js
+1 info using npm@11.16.0
+2 info using node@v24.18.0
+3 silly config load:file:/Users/haneef1/.nvm/versions/node/v24.18.0/lib/node_modules/npm/npmrc
+4 silly config load:file:/Users/haneef1/Documents/MoneyOS/.npmrc
+5 silly config load:file:/Users/haneef1/Documents/MoneyOS/.expo-home/.npmrc
+6 silly config load:file:/Users/haneef1/.nvm/versions/node/v24.18.0/etc/npmrc
+7 verbose title npm exec expo install --check
+8 verbose argv "exec" "--" "expo" "install" "--check"
+9 verbose logfile logs-max:10 dir:/Users/haneef1/Documents/MoneyOS/.expo-home/.npm/_logs/2026-07-16T15_57_25_977Z-
+10 verbose logfile /Users/haneef1/Documents/MoneyOS/.expo-home/.npm/_logs/2026-07-16T15_57_25_977Z-debug-0.log
+11 silly logfile start cleaning logs, removing 1 files
+12 silly logfile done cleaning log files
+13 verbose cwd /Users/haneef1/Documents/MoneyOS
+14 verbose os Darwin 25.5.0
+15 verbose node v24.18.0
+16 verbose npm  v11.16.0
+17 verbose exit 0
+18 info ok
