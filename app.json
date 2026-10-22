@@ -1,43 +1,44 @@
 {
   "expo": {
-    "name": "MoneyOS",
-    "slug": "moneyos",
+    "name": "Pico",
+    "slug": "pico",
     "version": "1.0.1",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
-    "scheme": "moneyos",
-    "userInterfaceStyle": "dark",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#050505"
-    },
+    "scheme": "pico",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/adaptive-icon.png",
     "assetBundlePatterns": [
       "**/*"
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.moneyos.app"
+      "bundleIdentifier": "com.pico.app"
     },
     "android": {
-      "package": "com.moneyos.app",
-      "versionCode": 1,
+      "package": "com.pico.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#050505"
+        "backgroundColor": "#161616"
       },
       "permissions": [
-        "RECEIVE_SMS",
-        "READ_SMS",
         "VIBRATE",
-        "USE_BIOMETRIC",
-        "USE_FINGERPRINT"
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
       ]
     },
     "plugins": [
       "expo-font",
       "expo-asset",
-      "expo-local-authentication"
-    ]
+      "expo-local-authentication",
+      "./withAndroidClearBackup.js",
+      "./withNativeLogging.js",
+      "./withAndroidWidgets.js",
+      "expo-secure-store"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "3651ca88-3941-4299-ac95-27b8a5df8cfe"
+      }
+    }
   }
 }

@@ -1,18 +1,124 @@
-import { useState } from "react";
+import { useState, useMemo, useRef } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
+import * as Haptics from "expo-haptics";
 
 import { CategoryDonut } from "@/components/charts/CategoryDonut";
-import { SpendingTrend } from "@/components/charts/SpendingTrend";
 import { AIInsightCard } from "@/components/ui/AIInsightCard";
 import { AmountText } from "@/components/ui/AmountText";
-import { useMoneyStore } from "@/state/MoneyStore";
-import { colors } from "@/theme/colors";
+import { NothingBackground } from "@/components/ui/NothingBackground";
+import { AnimatedScreen, StaggeredRow } from "@/components/ui/AnimatedScreen";
+import { CategoryBreakdown, useMoneyStore } from "@/state/MoneyStore";
+import { colors, withOpacity } from "@/theme/colors";
 import { radius, spacing } from "@/theme/spacing";
 import { fontFamily, fontSize } from "@/theme/typography";
 
+type CategoryAnalyticsCardProps = {
+  item: CategoryBreakdown;
+  isSelected: boolean;
+  onPress: () => void;
+  transactionCount: number;
+  lastUpdate: string | null;
+  getRelativeTime: (ts: string | null) => string;
+};
+
+const CategoryAnalyticsCard = ({ item, isSelected, onPress, transactionCount, lastUpdate, getRelativeTime }: CategoryAnalyticsCardProps) => {
+  const isOverBudget = item.monthlyBudget > 0 && item.amount > item.monthlyBudget;
+  const progress = Math.min(100, (item.amount / (item.monthlyBudget || 1)) * 100);
+  const excessProgress = item.monthlyBudget > 0 && item.amount > item.monthlyBudget
+    ? Math.min(100, ((item.amount - item.monthlyBudget) / item.monthlyBudget) * 100)
+    : 0;
+
+  const scale = useSharedValue(1);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+    borderColor: isSelected ? item.color : colors.borderSubtle,
+    borderWidth: isSelected ? 1.5 : 1,
+    backgroundColor: colors.bgSurface,
+  }));
+
+  return (
+    <Pressable
+      onPress={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        onPress();
+      }}
+      onPressIn={() => { scale.value = withSpring(0.98); }}
+      onPressOut={() => { scale.value = withSpring(1); }}
+      android_ripple={{ color: 'rgba(26, 115, 232, 0.08)' }}
+    >
+      <Animated.View style={[styles.card, animatedStyle]}>
+        <View style={styles.cardHeader}>
+          <View style={styles.cardLead}>
+            <View style={[styles.iconContainer, { backgroundColor: withOpacity(item.color || colors.primary, 0.12) }]}>
+              <Ionicons name={item.emoji as any} size={22} color={item.color || colors.primary} />
+            </View>
+            <View>
+              <Text style={styles.cardTitle}>{item.name}</Text>
+              <Text style={styles.cardSubtitle}>
+                <Text style={{ color: isOverBudget ? colors.negative : item.color, fontFamily: fontFamily.bodyMedium }}>
+                    {Math.round((item.amount / (item.monthlyBudget || 1)) * 100)}%
+                </Text> of ₹{item.monthlyBudget.toLocaleString()} budget
+              </Text>
+            </View>
+          </View>
+          <AmountText
+            amount={item.amount}
+            size="medium"
+            color={isOverBudget ? colors.negative : colors.textPrimary}
+          />
+        </View>
+
+        <View style={styles.progressSection}>
+          <View style={styles.track}>
+            <View
+              style={[
+                styles.fill,
+                {
+                  width: `${progress}%`,
+                  backgroundColor: item.color || colors.primary
+                }
+              ]}
+            />
+            {isOverBudget && (
+                <View
+                    style={[
+                        styles.fill,
+                        {
+                            width: `${excessProgress}%`,
+                            backgroundColor: colors.negative,
+                            position: 'absolute',
+                            left: 0,
+                            opacity: 0.8
+                        }
+                    ]}
+                />
+            )}
+          </View>
+          <View style={styles.progressMeta}>
+            <Text style={styles.remainingLabel}>
+              {isOverBudget ? "Exceeded by " : "Remaining "}
+              <Text style={{ color: isOverBudget ? colors.negative : colors.textPrimary, fontFamily: fontFamily.bodyMedium }}>
+                ₹{Math.abs(item.monthlyBudget - item.amount).toLocaleString()}
+              </Text>
+            </Text>
+            <Text style={styles.tertiaryInfo}>{transactionCount} {transactionCount === 1 ? "entry" : "entries"} • {getRelativeTime(lastUpdate)}</Text>
+          </View>
+        </View>
+      </Animated.View>
+    </Pressable>
+  );
+};
+
 export function AnalysisScreen() {
+  const insets = useSafeAreaInsets();
   const {
     aiInsight,
     categoryBreakdown,
@@ -21,130 +127,155 @@ export function AnalysisScreen() {
     nextMonth,
     previousMonth,
     totalSpent,
-    settings,
-    transactions
+    monthTransactions,
+    settings
   } = useMoneyStore();
+
+  const scrollRef = useRef<ScrollView>(null);
+  const cardRefs = useRef<Record<string, View | null>>({});
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
 
-  const displayedCategories = selectedCategoryId
-    ? categoryBreakdown.filter(c => c.id === selectedCategoryId)
-    : categoryBreakdown;
+  const activeCategories = categoryBreakdown.filter(c => c.monthlyBudget > 0);
 
-  const savings = settings.monthlySalary - totalSpent;
-  const savingsPercentage = settings.monthlySalary > 0
-    ? Math.max(0, Math.round((savings / settings.monthlySalary) * 100))
-    : 0;
-  const spentPercentage = settings.monthlySalary > 0
-    ? Math.min(100, Math.round((totalSpent / settings.monthlySalary) * 100))
-    : 0;
+  const scrollToCard = (id: string | null) => {
+    setSelectedCategoryId(id);
+    if (id && cardRefs.current[id]) {
+        cardRefs.current[id]?.measureLayout(
+            // @ts-ignore
+            scrollRef.current?.getInnerViewNode(),
+            (x, y) => {
+                scrollRef.current?.scrollTo({ y: y - 20, animated: true });
+            },
+            () => {}
+        );
+    }
+  };
 
-  const overspend = categoryBreakdown
-    .map((item) => ({
-      ...item,
-      overBy:
-        item.previousWeekAmount > 0
-          ? Math.round(((item.amount - item.previousWeekAmount) / item.previousWeekAmount) * 100)
-          : item.monthlyBudget > 0 && item.amount > item.monthlyBudget
-            ? Math.round(((item.amount - item.monthlyBudget) / item.monthlyBudget) * 100)
-            : 0
-    }))
-    .filter((item) => item.overBy > 0)
-    .sort((left, right) => right.overBy - left.overBy)[0];
+  const transactionCounts = useMemo(() => {
+    const counts: Record<string, { count: number; lastUpdate: string | null }> = {};
+    monthTransactions.forEach(tx => {
+      if (!counts[tx.categoryId]) {
+        counts[tx.categoryId] = { count: 0, lastUpdate: null };
+      }
+      counts[tx.categoryId].count += 1;
+      if (!counts[tx.categoryId].lastUpdate || new Date(tx.timestamp) > new Date(counts[tx.categoryId].lastUpdate!)) {
+        counts[tx.categoryId].lastUpdate = tx.timestamp;
+      }
+    });
+    return counts;
+  }, [monthTransactions]);
+
+  const getRelativeTime = (timestamp: string | null) => {
+    if (!timestamp) return "Never";
+    const now = new Date();
+    const date = new Date(timestamp);
+    const diffInMinutes = Math.floor((now.getTime() - date.getTime()) / 60000);
+
+    if (diffInMinutes < 1) return "Just now";
+    if (diffInMinutes < 60) return `${diffInMinutes}m ago`;
+    if (diffInMinutes < 1440) return `${Math.floor(diffInMinutes / 60)}h ago`;
+    return date.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+  };
+
+  const topPadding = Math.max(insets.top, 24) + 12;
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Analysis</Text>
-        <View style={styles.monthNav}>
-          <Pressable accessibilityLabel="Previous month" accessibilityRole="button" hitSlop={8} onPress={previousMonth}>
-            <Ionicons color={colors.textSecondary} name="chevron-back" size={18} />
-          </Pressable>
-          <Text style={styles.month}>{monthLabel}</Text>
-          <Pressable accessibilityLabel="Next month" accessibilityRole="button" hitSlop={8} onPress={nextMonth}>
-            <Ionicons color={colors.textSecondary} name="chevron-forward" size={18} />
-          </Pressable>
-        </View>
-      </View>
-
-      <CategoryDonut
-        data={categoryBreakdown}
-        label={monthLabel}
-        loading={loading}
-        selectedCategoryId={selectedCategoryId}
-        onSelectCategory={setSelectedCategoryId}
-      />
-
-      <SpendingTrend transactions={transactions} loading={loading} />
-
-      {settings.monthlySalary > 0 && (
-        <View style={styles.salaryCard}>
-          <View style={styles.salaryHeader}>
-            <View>
-              <Text style={styles.salaryLabel}>Monthly Budget (Salary)</Text>
-              <AmountText amount={settings.monthlySalary} size="medium" />
-            </View>
-            <View style={styles.savingsBadge}>
-              <Text style={styles.savingsLabel}>{savingsPercentage}% Saved</Text>
-            </View>
-          </View>
-          <View style={styles.salaryProgressTrack}>
-            <LinearGradient
-              colors={spentPercentage > 90 ? [colors.danger, "#FF8F8F"] : [colors.ink, colors.grayLight]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={[styles.salaryProgressFill, { width: `${spentPercentage}%` }]}
-            />
-          </View>
-          <View style={styles.salaryFooter}>
-            <Text style={styles.salaryMeta}>Spent ₹{totalSpent.toLocaleString("en-IN")}</Text>
-            <Text style={styles.salaryMeta}>Remaining ₹{Math.max(0, savings).toLocaleString("en-IN")}</Text>
-          </View>
-        </View>
-      )}
-
-      <View style={styles.breakdown}>
-        {displayedCategories.length === 0 ? (
-          <Text style={styles.emptyText}>No category breakdown for this month yet.</Text>
-        ) : (
-          displayedCategories.map((item) => {
-            const percentage = totalSpent > 0 ? Math.round((item.amount / totalSpent) * 100) : 0;
-
-            return (
-              <View key={item.id} style={styles.categoryRow}>
-                <Text style={styles.categoryEmoji}>{item.emoji}</Text>
-                <View style={styles.categoryBody}>
-                  <View style={styles.categoryMeta}>
-                    <Text style={styles.categoryName}>{item.name}</Text>
-                    <Text style={styles.percentage}>{percentage}%</Text>
-                  </View>
-                  <View style={styles.progressTrack}>
-                    <View
-                      style={[
-                        styles.progressFill,
-                        { backgroundColor: item.color, width: `${percentage}%` }
-                      ]}
-                    />
-                  </View>
+    <View style={styles.screen}>
+      <NothingBackground tabName="Analysis" />
+      <AnimatedScreen>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={[styles.content, { paddingTop: topPadding }]}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.header}>
+            <Text style={styles.eyebrow}>Spending Insights</Text>
+            <View style={styles.monthSelector}>
+              <Text style={styles.title}>Insights</Text>
+              <View style={styles.navRow}>
+                <Pressable onPress={previousMonth} style={styles.navBtn}>
+                  <Ionicons name="chevron-back" size={18} color={colors.textPrimary} />
+                </Pressable>
+                <View style={styles.monthLabelWrapper}>
+                  <Text style={styles.monthLabel}>{monthLabel}</Text>
                 </View>
-                <View style={styles.amountContainer}>
-                  <AmountText amount={item.amount} size="small" />
-                </View>
+                <Pressable onPress={nextMonth} style={styles.navBtn}>
+                  <Ionicons name="chevron-forward" size={18} color={colors.textPrimary} />
+                </Pressable>
               </View>
-            );
-          })
-        )}
-      </View>
+            </View>
+          </View>
 
-      {overspend ? (
-        <View style={[styles.alertCard, { borderColor: colors.warning }]}>
-          <View style={[styles.alertBorder, { backgroundColor: colors.warning }]} />
-          <Text style={styles.alertIcon}>⚠️</Text>
-          <Text style={[styles.alertText, { color: colors.warning }]}>{`${overspend.name} is ${overspend.overBy}% over its comparison point`}</Text>
-        </View>
-      ) : null}
+          {/* Donut Container */}
+          <View style={styles.donutContainer}>
+            <CategoryDonut
+              data={categoryBreakdown}
+              monthlySalary={settings?.monthlyBudget || 0}
+              loading={loading}
+              selectedCategoryId={selectedCategoryId}
+              onSelectCategory={scrollToCard}
+            />
+            {activeCategories.length > 0 && (
+              <View style={styles.chartLegend}>
+                {activeCategories.slice(0, 5).map((item) => (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => scrollToCard(selectedCategoryId === item.id ? null : item.id)}
+                    style={[
+                      styles.legendItem,
+                      selectedCategoryId && selectedCategoryId !== item.id && { opacity: 0.3 }
+                    ]}
+                  >
+                    <View style={[styles.legendDot, { backgroundColor: item.color || colors.primary }]} />
+                    <Text style={styles.legendText} numberOfLines={1}>{item.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </View>
 
-      <AIInsightCard loading={loading} text={aiInsight} />
-    </ScrollView>
+          {/* Breakdown List */}
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Category breakdown</Text>
+              <View style={styles.badge}>
+                  <Text style={styles.badgeText}>{categoryBreakdown.length} {categoryBreakdown.length === 1 ? "category" : "categories"}</Text>
+              </View>
+            </View>
+
+            <View style={styles.cardList}>
+              {categoryBreakdown.length === 0 ? (
+                <View style={styles.emptyState}>
+                  <Text style={styles.emptyText}>No spending data for this period</Text>
+                </View>
+              ) : (
+                categoryBreakdown.map((item, index) => (
+                  <StaggeredRow key={item.id} index={index}>
+                    <View
+                      ref={(el) => {
+                        cardRefs.current[item.id] = el;
+                      }}
+                      collapsable={false}
+                    >
+                      <CategoryAnalyticsCard
+                        item={item}
+                        isSelected={selectedCategoryId === item.id}
+                        onPress={() => setSelectedCategoryId(selectedCategoryId === item.id ? null : item.id)}
+                        transactionCount={transactionCounts[item.id]?.count || 0}
+                        lastUpdate={transactionCounts[item.id]?.lastUpdate || null}
+                        getRelativeTime={getRelativeTime}
+                      />
+                    </View>
+                  </StaggeredRow>
+                ))
+              )}
+            </View>
+          </View>
+
+          <AIInsightCard loading={loading} text={aiInsight} />
+        </ScrollView>
+      </AnimatedScreen>
+    </View>
   );
 }
 
@@ -154,182 +285,194 @@ const styles = StyleSheet.create({
     flex: 1
   },
   content: {
+    padding: spacing.md,
     gap: spacing.xl,
-    padding: spacing.xl,
-    paddingBottom: 120
+    paddingBottom: 88
   },
   header: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingTop: spacing.lg
+    paddingTop: spacing.xs,
+    gap: 4
+  },
+  eyebrow: {
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+    color: colors.textSecondary,
   },
   title: {
-    color: colors.textPrimary,
     fontFamily: fontFamily.display,
-    fontSize: fontSize.xl,
-    letterSpacing: 0
-  },
-  monthNav: {
-    alignItems: "center",
-    backgroundColor: colors.bgSurface,
-    borderColor: colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: radius.full,
-    flexDirection: "row",
-    gap: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs
-  },
-  month: {
+    fontSize: 24,
+    fontWeight: '500', // Medium 500, not bold
     color: colors.textPrimary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.xs,
-    letterSpacing: 0,
-    minWidth: 92,
-    textAlign: "center"
   },
-  salaryCard: {
+  monthSelector: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  navRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     backgroundColor: colors.bgSurface,
-    borderColor: colors.borderSubtle,
-    borderRadius: radius.lg,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
     borderWidth: 1,
-    gap: spacing.md,
-    padding: spacing.md
+    borderColor: colors.borderSubtle
   },
-  salaryHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between"
+  monthLabelWrapper: {
+    paddingHorizontal: 8
   },
-  salaryLabel: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.xs,
-    marginBottom: 2
-  },
-  savingsBadge: {
-    backgroundColor: colors.bgElevated,
-    borderRadius: radius.full,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xxs
-  },
-  savingsLabel: {
+  monthLabel: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
     color: colors.textPrimary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.caption
   },
-  salaryProgressTrack: {
-    backgroundColor: colors.bgElevated,
+  navBtn: {
+    width: 28,
+    height: 28,
     borderRadius: radius.full,
-    height: 10,
-    overflow: "hidden"
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  salaryProgressFill: {
-    borderRadius: radius.full,
-    height: "100%"
-  },
-  salaryFooter: {
-    flexDirection: "row",
-    justifyContent: "space-between"
-  },
-  salaryMeta: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.xs
-  },
-  breakdown: {
+  donutContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.xl,
     backgroundColor: colors.bgSurface,
-    borderColor: colors.borderSubtle,
+    borderRadius: radius["2xl"],
     borderWidth: 1,
-    borderRadius: radius.lg,
-    gap: spacing.md,
-    padding: spacing.md
+    borderColor: colors.borderSubtle,
   },
-  categoryRow: {
-    alignItems: "center",
-    flexDirection: "row",
+  chartLegend: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.xl
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  legendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: radius.full
+  },
+  legendText: {
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  section: {
     gap: spacing.md
   },
-  categoryEmoji: {
-    fontSize: 22,
-    textAlign: "center",
-    width: 32
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: spacing.xs
   },
-  categoryBody: {
-    flex: 1,
-    gap: spacing.xs,
-    justifyContent: "center"
-  },
-  categoryMeta: {
-    alignItems: "flex-end",
-    flexDirection: "row",
-    justifyContent: "space-between"
-  },
-  categoryName: {
+  sectionTitle: {
+    fontFamily: fontFamily.display,
+    fontSize: 20,
+    fontWeight: '500',
     color: colors.textPrimary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.body,
-    letterSpacing: 0,
-    lineHeight: 18
   },
-  percentage: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.xs,
-    letterSpacing: 0,
-    lineHeight: 18
+  badge: {
+    backgroundColor: colors.primaryContainer,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
   },
-  progressTrack: {
-    backgroundColor: colors.bgElevated,
-    borderRadius: radius.full,
-    height: 6,
-    overflow: "hidden"
+  badgeText: {
+    color: colors.primary,
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12
   },
-  progressFill: {
-    borderRadius: radius.full,
-    height: "100%"
+  cardList: {
+    gap: spacing.md
   },
-  amountContainer: {
-    alignItems: "flex-end",
-    minWidth: 84
-  },
-  alertCard: {
-    alignItems: "flex-start",
+  card: {
     backgroundColor: colors.bgSurface,
-    borderColor: colors.borderSubtle,
+    borderRadius: radius["2xl"],
+    padding: spacing.lg,
     borderWidth: 1,
-    borderRadius: radius.md,
-    flexDirection: "row",
-    gap: spacing.sm,
-    minHeight: 64,
-    overflow: "hidden",
-    padding: spacing.md
+    borderColor: colors.borderSubtle,
   },
-  alertBorder: {
-    backgroundColor: colors.glassHighlight,
-    bottom: 0,
-    left: 0,
-    position: "absolute",
-    top: 0,
-    width: 3
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: spacing.md
   },
-  alertIcon: {
-    fontSize: 18,
-    paddingTop: spacing.xxs
+  cardLead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    flex: 1
   },
-  alertText: {
-    color: colors.textPrimary,
-    flex: 1,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.body,
-    letterSpacing: 0,
-    lineHeight: 22
+  iconContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  cardTitle: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 15,
+    color: colors.textPrimary
+  },
+  cardSubtitle: {
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 2
+  },
+  progressSection: {
+    gap: spacing.xs
+  },
+  track: {
+    height: 6,
+    backgroundColor: colors.bgMuted,
+    borderRadius: radius.full,
+    overflow: 'hidden',
+    position: 'relative'
+  },
+  fill: {
+    height: '100%',
+    borderRadius: radius.full
+  },
+  progressMeta: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 2
+  },
+  remainingLabel: {
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+    color: colors.textSecondary
+  },
+  tertiaryInfo: {
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  emptyState: {
+    padding: spacing["3xl"],
+    alignItems: 'center'
   },
   emptyText: {
-    color: colors.textSecondary,
     fontFamily: fontFamily.body,
-    fontSize: fontSize.body,
-    letterSpacing: 0
+    fontSize: 14,
+    color: colors.textSecondary,
+    textAlign: 'center'
   }
 });

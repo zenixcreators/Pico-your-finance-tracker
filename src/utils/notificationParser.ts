@@ -1,110 +1,405 @@
+export type NotificationSourceType = "bank" | "sms" | "payment_app" | "manual" | "unknown";
+
+export type MerchantConfidence = "high" | "medium" | "low";
+
 export type ParsedTransaction = {
   amount: number;
   merchant: string;
   paymentApp: string;
+  sourceType: NotificationSourceType;
+  merchantConfidence: MerchantConfidence;
+  confidence: number; // Numeric confidence between 0 and 1
+  amountAmbiguous?: boolean;
 };
 
-const PATTERNS = [
-  // GPay: "Paid ₹500 to Starbucks"
-  {
-    regex: /Paid ₹([\d,]+(?:\.\d{2})?) to (.*)/i,
-    amountIdx: 1,
-    merchantIdx: 2
-  },
-  // Generic: "Transaction of ₹1,200 at Amazon"
-  {
-    regex: /Transaction of ₹([\d,]+(?:\.\d{2})?) at (.*)/i,
-    amountIdx: 1,
-    merchantIdx: 2
-  },
-  // PhonePe/Generic: "Sent ₹250 to John Doe"
-  {
-    regex: /Sent ₹([\d,]+(?:\.\d{2})?) to (.*)/i,
-    amountIdx: 1,
-    merchantIdx: 2
-  },
-  // Banking: "Debited ₹120.00 for Netflix"
-  {
-    regex: /Debited ₹([\d,]+(?:\.\d{2})?) for (.*)/i,
-    amountIdx: 1,
-    merchantIdx: 2
-  },
-  // HDFC/Bank SMS: "Spent Rs.500.00 at AMAZON"
-  {
-    regex: /Spent Rs\.([\d,]+(?:\.\d{2})?) at (.*)/i,
-    amountIdx: 1,
-    merchantIdx: 2
-  },
-  // ICICI/Bank SMS: "Dear Customer, txn of INR 1,200.00 done on Card"
-  {
-    regex: /txn of INR ([\d,]+(?:\.\d{2})?) done on (.*)/i,
-    amountIdx: 1,
-    merchantIdx: 2
-  },
-  // Paytm: "Payment of ₹150 to BigBasket"
-  {
-    regex: /Payment of ₹([\d,]+(?:\.\d{2})?) to (.*)/i,
-    amountIdx: 1,
-    merchantIdx: 2
-  },
-  // SBI: "A/c *1234 debited for Rs 500.0 via UPI Ref 1234..."
-  {
-    regex: /debited for Rs ([\d,]+(?:\.\d{2})?) via .* to (.*)/i,
-    amountIdx: 1,
-    merchantIdx: 2
-  },
-  // Axis: "Transaction of Rs. 150.00 on Axis Bank Card XX1234 at Amazon"
-  {
-    regex: /Transaction of Rs\. ([\d,]+(?:\.\d{2})?) on .* at (.*)/i,
-    amountIdx: 1,
-    merchantIdx: 2
-  },
-  // Kotak: "Rs. 250.00 spent on Kotak Bank Card ending 1234 at Zomato"
-  {
-    regex: /Rs\. ([\d,]+(?:\.\d{2})?) spent on .* at (.*)/i,
-    amountIdx: 1,
-    merchantIdx: 2
-  },
-  // Generic UPI: "UPI: ₹100.00 paid to merchant@upi. Ref: 12345678"
-  {
-    regex: /UPI: ₹([\d,]+(?:\.\d{2})?) paid to (.*)\. Ref:/i,
-    amountIdx: 1,
-    merchantIdx: 2
-  },
-  // Cred: "Payment of ₹1,000 to ... via CRED"
-  {
-    regex: /Payment of ₹([\d,]+(?:\.\d{2})?) to (.*) via CRED/i,
-    amountIdx: 1,
-    merchantIdx: 2
-  },
-  // IDFC: "Txn: ₹299.00 on IDFC FIRST Bank Card ... at Netflix"
-  {
-    regex: /Txn: ₹([\d,]+(?:\.\d{2})?) on .* at (.*)/i,
-    amountIdx: 1,
-    merchantIdx: 2
-  }
+export type ParsedRefund = {
+  amount: number;
+  merchant: string;
+  timestamp: string;
+  paymentApp: string;
+};
+
+export type TransactionLike = {
+  amount?: number | string;
+  merchant?: string;
+  timestamp?: string;
+  paymentApp?: string;
+};
+
+const BANK_APPS = [
+  "com.sbi.upi",
+  "com.sbi.oa",
+  "com.sbi.lotusintouch",
+  "com.snapwork.hdfc",
+  "com.hdfcbank.android",
+  "com.csam.icici.mobile.otpro.android",
+  "com.icicibank.mobile",
+  "com.msf.kbank.mobile",
+  "com.kotak.mbanking",
+  "com.axis.mobile",
+  "com.axis.open",
+  "com.indicent.mobile",
+  "com.indusind.mobile",
+  "com.idfcfirstbank.mobile",
+  "com.yesbank.mobile",
+  "com.canarabank.mobile",
+  "com.canarabank.ai1",
+  "com.bob.mobile",
+  "com.bankofbaroda.mconnect",
+  "com.pnb.mbank",
+  "com.pnb.one",
+  "com.infrasofttech.uboi",
+  "com.fedmobile",
+  "com.rblbank.mobank",
+  "com.sc.scmobile.in",
+  "com.citibank.mobile.in",
+  "corp.jupiter.money",
+  "money.fi.app",
+  "org.slicepay"
 ];
 
-export function parseNotification(text: string, appName: string): ParsedTransaction | null {
-  for (const pattern of PATTERNS) {
-    const match = text.match(pattern.regex);
-    if (match) {
-      const rawAmount = match[pattern.amountIdx].replace(/,/g, "");
-      const amount = parseFloat(rawAmount);
-      let merchant = match[pattern.merchantIdx].trim();
+const SMS_APPS = [
+  "com.google.android.apps.messaging",
+  "com.samsung.android.messaging",
+  "com.android.mms",
+  "com.truecaller",
+  "com.miui.smsextra",
+  "com.miui.mms",
+  "com.oneplus.mms",
+  "com.heytap.mms",
+  "com.coloros.mms",
+  "com.vivo.mms",
+  "com.motorola.messaging"
+];
 
-      // Clean up merchant name (e.g. remove trailing periods or "successful")
-      merchant = merchant.replace(/\.? successful$/i, "").replace(/\.$/, "");
+// Explicitly EXCLUDES chat apps like WhatsApp
+const PAYMENT_APPS = [
+  "com.google.android.apps.nbu.paisa.user",
+  "com.phonepe.app",
+  "net.one97.paytm",
+  "com.cred.club",
+  "in.org.npci.upiapp",
+  "in.amazon.mShop.android.shopping",
+  "com.amazon.mShop.android.shopping",
+  "com.naviapp",
+  "com.mobikwik_new",
+  "com.freecharge.android",
+  "com.fampay.in",
+  "com.tatadigital.tcp",
+  "com.samsung.android.spay",
+  "com.myairtelapp"
+];
 
-      if (!isNaN(amount) && amount > 0) {
-        return {
-          amount,
-          merchant: merchant || "Unknown Merchant",
-          paymentApp: appName
-        };
+const BANK_TEXT_WORDS = /\b(bank|a\/c|account|card|debit card|credit card|imps|neft|rtgs|atm|pos|upi|rrn|utr|txn|transaction|avl bal|available balance|bal|balance|ending|xx\d{2,}|vpa|inr|rs\.?)\b|₹/i;
+const MONEY_AMOUNT_REGEX = /(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)/gi;
+const AMOUNT_ONLY_REGEX = /\b([\d,]+(?:\.\d{1,2})?)\b/;
+
+const DEBIT_VERBS = [
+  /\bdebited\b/i,
+  /\bdebit\b/i,
+  /\bspent\b/i,
+  /\bpaid\b/i,
+  /\bsent\b/i,
+  /\btransferred\b/i,
+  /\btransfer\b/i,
+  /\bpurchase\b/i,
+  /\bwithdrawn\b/i,
+  /\bauto-?debit\b/i,
+  /\bautopay\s+debited\b/i,
+  /\bpayment\s+(?:of|to|done|made|successful|completed)\b/i,
+  /\btxn\s+of\s+(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?\s+done\b/i
+];
+
+const INCOMING_OR_REVERSAL_WORDS = /\b(received|credited|credit|refund|reversal|reversed|cashback|deposited|added|loaded|loan disbursed|interest credited|reward credited)\b/i;
+const REAL_OTP_CONTEXT = /\b(otp|one-?time password|verification code|security code|do not share|auth code)\b/i;
+const PROMO_WORDS = /\b(coupon|offer|discount|sale|deal|voucher|promo|promocode|win|won|scratch card|reward|rewards|eligible|pre-approved|preapproved|apply now|limited period|valid till|expires|flat|flat off|off|save|shop now|refer|contest|lucky draw|gift card|terms apply|t&c|tnc|up to|upto|use code|claim|earn|enjoy)\b/i;
+const CHAT_GROUP_SUMMARY = /\b(\d+\s+new\s+messages?|\d+\s+unread\s+messages?|group\s+chat)\b/i;
+const UNCLEAR_MERCHANT_WORDS = /\b(account|a\/c|card|bank|debit|credit|txn|transaction|payment|upi|ref|reference|rrn|id|inr|rs|bal|balance|available|ending|sent|paid|spent|debited|successful|completed|done|using|via|on)\b/i;
+
+const BANK_MERCHANT_PATTERNS = [
+  /\bat\s+([^.,;\n]+?)(?=\s+(?:on|via|using|ref|reference|rrn|upi|avl|available|bal|balance)\b|[.,;]|$)/i,
+  /\bto\s+([^.,;\n]+?)(?=\s+(?:on|via|using|ref|reference|rrn|upi|avl|available|bal|balance)\b|[.,;]|$)/i,
+  /\bfor\s+([^.,;\n]+?)(?=\s+(?:on|via|using|ref|reference|rrn|upi|avl|available|bal|balance)\b|[.,;]|$)/i,
+  /\bUPI\/[^\/]+\/([^.,;\n\/]+)/i,
+  /\bInfo:\s*([^.,;\n]+)/i,
+  /\btowards\s+([^.,;\n]+?)(?=\s+(?:on|via|using|ref|reference|rrn|upi|avl|available|bal|balance)\b|[.,;]|$)/i,
+  /\bVPA\s+([^.,;\n]+?)(?=[.,;]|$)/i
+];
+
+const MANUAL_MERCHANT_PATTERNS = [
+  ...BANK_MERCHANT_PATTERNS,
+  /^(?:₹|rs\.?|inr)?\s*[\d,.]+\s+(?:at|to|for|on)\s+([^.,;\n]+)/i,
+  /^([^.,;\n]+?)\s+(?:₹|rs\.?|inr)?\s*[\d,.]+$/i,
+  /^(?:₹|rs\.?|inr)?\s*[\d,.]+\s+([^.,;\n]+)$/i
+];
+
+const PAYMENT_APP_MERCHANT_PATTERNS = [
+  /\bpaid\s+(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?\s+to\s+([^.,;\n]+?)(?=\s+(?:on|via|using|from|ref|reference|upi|success|successful|completed)\b|[.,;]|$)/i,
+  /\bpaid\s+(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?\s+at\s+([^.,;\n]+?)(?=\s+(?:on|via|using|from|ref|reference|upi|success|successful|completed)\b|[.,;]|$)/i,
+  /\bpaid\s+to\s+([^.,;\n]+?)\s+(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?/i,
+  /\bsent\s+(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?\s+to\s+([^.,;\n]+?)(?=\s+(?:on|via|using|from|ref|reference|upi|success|successful|completed)\b|[.,;]|$)/i,
+  /\bsent\s+to\s+([^.,;\n]+?)\s+(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?/i,
+  /\bpayment\s+of\s+(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?\s+to\s+([^.,;\n]+?)(?=\s+(?:on|via|using|from|ref|reference|upi|success|successful|completed)\b|[.,;]|$)/i,
+  /\bpayment\s+to\s+([^.,;\n]+?)\s+of\s+(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?/i,
+  /\btransferred\s+(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?\s+to\s+([^.,;\n]+?)(?=\s+(?:on|via|using|from|ref|reference|upi|success|successful|completed)\b|[.,;]|$)/i,
+  /\btransferred\s+to\s+([^.,;\n]+?)\s+(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?/i
+];
+
+const GENERIC_MERCHANT_BY_SOURCE: Record<NotificationSourceType, string> = {
+  bank: "Bank Debit",
+  sms: "Bank Debit",
+  payment_app: "UPI Payment",
+  manual: "Payment",
+  unknown: "Payment"
+};
+
+export function getNotificationSourceType(appName: string): NotificationSourceType {
+  const app = appName.toLowerCase().trim();
+  if (!app || app === "auto-detected") return "sms";
+  if (app === "magic scan" || app === "simulated") return "manual";
+  if (BANK_APPS.some((packageName) => app === packageName || app.includes(packageName)) || app.includes("bank") || app.includes("mbank") || app.includes("hdfc") || app.includes("icici") || app.includes("sbi") || app.includes("axis") || app.includes("kotak")) return "bank";
+  if (SMS_APPS.some((packageName) => app === packageName || app.includes(packageName)) || app.includes("messaging") || app.includes(".mms") || app.includes("sms") || app.includes("message")) return "sms";
+  if (PAYMENT_APPS.some((packageName) => app === packageName || app.includes(packageName)) || app.includes("paisa") || app.includes("wallet") || app.includes("pay") || app.includes("gpay") || app.includes("phonepe") || app.includes("paytm") || app.includes("cred")) return "payment_app";
+  return "sms";
+}
+
+export function isSupportedNotificationApp(appName?: string): boolean {
+  return true;
+}
+
+export function shouldAutoCaptureSource(appName?: string): boolean {
+  return true;
+}
+
+export function getAutoCategoryId(merchantName: string): string {
+  const merchant = normalizeMerchantForComparison(merchantName);
+
+  if (merchant.includes("zomato") || merchant.includes("swiggy") || merchant.includes("starbucks") || merchant.includes("restaurant") || merchant.includes("food")) {
+    return "food";
+  }
+  if (merchant.includes("amazon") || merchant.includes("flipkart") || merchant.includes("myntra") || merchant.includes("shopping")) {
+    return "shopping";
+  }
+  if (merchant.includes("uber") || merchant.includes("ola") || merchant.includes("petrol") || merchant.includes("fuel") || merchant.includes("travel") || merchant.includes("rapido")) {
+    return "travel";
+  }
+  if (merchant.includes("grocery") || merchant.includes("blinkit") || merchant.includes("zepto") || merchant.includes("bigbasket")) {
+    return "grocery";
+  }
+  if (merchant.includes("bill") || merchant.includes("recharge") || merchant.includes("electricity") || merchant.includes("airtel") || merchant.includes("jio")) {
+    return "bills";
+  }
+
+  return "uncategorized";
+}
+
+export function normalizeMerchantForComparison(value: string | undefined | null): string {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9@ ]+/g, " ")
+    .replace(/\b(pvt|ltd|private|limited|india|upi|pay|payments|merchant|store|online)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function isDuplicateParsedTransaction(
+  transactions: TransactionLike[],
+  parsed: ParsedTransaction,
+  now = Date.now(),
+  duplicateWindowMs = 10 * 60 * 1000
+): boolean {
+  const parsedMerchant = normalizeMerchantForComparison(parsed.merchant);
+
+  return transactions.some((transaction) => {
+    const transactionAmount = Number(transaction.amount);
+    const transactionTime = new Date(transaction.timestamp || "").getTime();
+    if (transactionAmount !== parsed.amount || isNaN(transactionTime)) return false;
+    if (Math.abs(now - transactionTime) > duplicateWindowMs) return false;
+
+    const existingMerchant = normalizeMerchantForComparison(transaction.merchant);
+    if (!existingMerchant || !parsedMerchant) return true;
+    if (existingMerchant === parsedMerchant) return true;
+
+    return (
+      existingMerchant.includes(parsedMerchant) ||
+      parsedMerchant.includes(existingMerchant) ||
+      existingMerchant === "bank debit" ||
+      parsedMerchant === "bank debit" ||
+      existingMerchant === "upi payment" ||
+      parsedMerchant === "upi payment" ||
+      existingMerchant === "payment" ||
+      parsedMerchant === "payment"
+    );
+  });
+}
+
+function hasOutgoingPaymentIntent(text: string): boolean {
+  return DEBIT_VERBS.some((regex) => regex.test(text));
+}
+
+function toTitleCase(str: string): string {
+  return str
+    .toLowerCase()
+    .split(" ")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+function cleanMerchant(value: string): string {
+  const cleaned = value
+    .replace(/@[a-zA-Z0-9.-]+/g, "") // Strip VPA handles like @okhdfc, @ybl
+    .replace(/\b(ref|reference|upi ref|txn id|transaction id|rrn|utr)\b.*$/i, "")
+    .replace(/\b(success(?:ful(?:ly)?)?|completed|done|debited|paid|sent|spent)\b.*$/i, "")
+    .replace(/\b(?:on|via|using|from)\b.*$/i, "")
+    .replace(/(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?/gi, "")
+    .replace(/\b(?:xx|x)\d+\b/gi, "")
+    .replace(/\b\d{8,}\b/g, "") // Strip long digit strings like UTR numbers
+    .replace(/\s+/g, " ")
+    .replace(/^[.:\-\s]+|[.:\-\s]+$/g, "")
+    .trim();
+
+  return toTitleCase(cleaned);
+}
+
+function isConfidentMerchant(value: string): boolean {
+  const merchant = cleanMerchant(value);
+  if (merchant.length < 3 || merchant.length > 48) return false;
+  if (!/[a-z]/i.test(merchant)) return false;
+  if (/^\d+$/.test(merchant.replace(/\s/g, ""))) return false;
+  if (UNCLEAR_MERCHANT_WORDS.test(merchant.toLowerCase())) return false;
+
+  const words = merchant.split(/\s+/);
+  if (words.length > 6) return false;
+
+  return true;
+}
+
+function extractMerchant(text: string, sourceType: NotificationSourceType): { merchant: string; confidence: MerchantConfidence } {
+  let patterns = BANK_MERCHANT_PATTERNS;
+  if (sourceType === "payment_app") patterns = [...PAYMENT_APP_MERCHANT_PATTERNS, ...BANK_MERCHANT_PATTERNS];
+  if (sourceType === "manual") patterns = MANUAL_MERCHANT_PATTERNS;
+
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    const rawMerchant = match?.[1] ? cleanMerchant(match[1]) : "";
+    if (rawMerchant && isConfidentMerchant(rawMerchant)) {
+      return { merchant: rawMerchant, confidence: sourceType === "unknown" ? "medium" : "high" };
+    }
+  }
+
+  return { merchant: GENERIC_MERCHANT_BY_SOURCE[sourceType], confidence: "low" };
+}
+
+function parseAmount(text: string, sourceType: NotificationSourceType = "unknown"): { amount: number | null; count: number } {
+  // Ignore amounts explicitly labelled balance
+  const textWithoutBalance = text.replace(/(?:avl\s*bal|available\s*balance|bal|balance|limit|limit\s*left)\s*[:.-]?\s*(?:₹|rs\.?|inr)?\s*[\d,]+(?:\.\d{1,2})?/gi, "");
+
+  const matches = Array.from(textWithoutBalance.matchAll(MONEY_AMOUNT_REGEX));
+  const amounts: number[] = [];
+
+  for (const match of matches) {
+    if (match[1]) {
+      const raw = match[1].replace(/,/g, "");
+      const val = parseFloat(raw);
+      if (!isNaN(val) && val > 0) {
+        amounts.push(val);
       }
     }
   }
 
-  return null;
+  if (amounts.length === 0 && sourceType === "manual") {
+    const manualMatch = text.match(AMOUNT_ONLY_REGEX);
+    if (manualMatch?.[1]) {
+      const val = parseFloat(manualMatch[1].replace(/,/g, ""));
+      if (!isNaN(val) && val > 0) return { amount: val, count: 1 };
+    }
+  }
+
+  if (amounts.length === 0) return { amount: null, count: 0 };
+
+  // Return the first valid amount matching debit
+  return { amount: amounts[0], count: amounts.length };
+}
+
+function shouldRejectText(text: string, sourceType: NotificationSourceType): boolean {
+  if (!text.trim()) return true;
+
+  // ALWAYS reject credited / incoming / deposited / reversal / cashback text
+  if (INCOMING_OR_REVERSAL_WORDS.test(text)) return true;
+
+  if (CHAT_GROUP_SUMMARY.test(text)) return true;
+
+  // Real OTP rejection
+  if (REAL_OTP_CONTEXT.test(text)) return true;
+
+  if (sourceType !== "manual") {
+    // Statement or mandate rejection ONLY when no debit verb is present
+    if (/\b(statement|mini\s*statement|mandate|autopay\s*request|collect\s*request)\b/i.test(text)) {
+      if (!hasOutgoingPaymentIntent(text)) return true;
+    }
+
+    if (!hasOutgoingPaymentIntent(text)) return true;
+    if (PROMO_WORDS.test(text)) return true;
+    if (/\b(failed|declined|unsuccessful|rejected)\b/i.test(text)) return true;
+  }
+
+  if ((sourceType === "bank" || sourceType === "sms") && !BANK_TEXT_WORDS.test(text)) {
+    return true;
+  }
+
+  return false;
+}
+
+export function parseNotification(text: string, appName: string): ParsedTransaction | null {
+  const normalizedText = text.replace(/\s+/g, " ").trim();
+  const sourceType = getNotificationSourceType(appName);
+
+  if (shouldRejectText(normalizedText, sourceType)) return null;
+
+  const { amount, count: amountCount } = parseAmount(normalizedText, sourceType);
+  if (!amount) return null;
+
+  const merchantResult = extractMerchant(normalizedText, sourceType);
+
+  // Calculate numeric confidence score (0 to 1)
+  let confidenceScore = 0.9;
+  if (merchantResult.confidence === "low") confidenceScore -= 0.35;
+  if (sourceType === "unknown") confidenceScore -= 0.25;
+  if (amountCount > 1) confidenceScore -= 0.15;
+  if (normalizedText.length < 25) confidenceScore -= 0.1;
+
+  confidenceScore = Math.max(0.1, Math.min(1.0, confidenceScore));
+
+  return {
+    amount,
+    merchant: merchantResult.merchant,
+    paymentApp: appName,
+    sourceType,
+    merchantConfidence: merchantResult.confidence,
+    confidence: confidenceScore
+  };
+}
+
+export function parseRefund(text: string, appName: string): ParsedRefund | null {
+  const normalizedText = text.replace(/\s+/g, " ").trim();
+  if (!normalizedText) return null;
+
+  // Strictly check for refund / reversal keywords, NOT cashback or salary
+  if (!/\b(refund|reversal|reversed)\b/i.test(normalizedText)) return null;
+  if (/\b(cashback|salary|credited|credit)\b/i.test(normalizedText) && !/\b(refund|reversal|reversed)\b/i.test(normalizedText)) {
+    return null;
+  }
+
+  const { amount } = parseAmount(normalizedText, "unknown");
+  if (!amount) return null;
+
+  const sourceType = getNotificationSourceType(appName);
+  const merchantResult = extractMerchant(normalizedText, sourceType);
+
+  return {
+    amount,
+    merchant: merchantResult.merchant,
+    timestamp: new Date().toISOString(),
+    paymentApp: appName
+  };
 }

@@ -1,11 +1,11 @@
 import { ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, ViewStyle } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View, ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 
 import { colors } from "@/theme/colors";
 import { radius, spacing } from "@/theme/spacing";
-import { fontFamily, fontSize } from "@/theme/typography";
+import { fontFamily } from "@/theme/typography";
 
 type GradientButtonProps = {
   label: string;
@@ -15,7 +15,7 @@ type GradientButtonProps = {
   icon?: ReactNode;
   accessibilityLabel: string;
   style?: ViewStyle;
-  variant?: "primary" | "nothing";
+  variant?: "primary" | "secondary" | "ghost" | "nothing";
 };
 
 export function GradientButton({
@@ -26,7 +26,7 @@ export function GradientButton({
   icon,
   accessibilityLabel,
   style,
-  variant = "nothing"
+  variant = "primary"
 }: GradientButtonProps) {
   const scale = useSharedValue(1);
 
@@ -35,17 +35,24 @@ export function GradientButton({
   }));
 
   const handlePressIn = () => {
-    scale.value = withSpring(0.96);
+    if (disabled || loading) return;
+    scale.value = withTiming(0.98, { duration: 100 });
   };
 
   const handlePressOut = () => {
-    scale.value = withSpring(1);
+    if (disabled || loading) return;
+    scale.value = withTiming(1, { duration: 100 });
   };
 
   const handlePress = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (disabled || loading) return;
+    if (Platform.OS !== "web") {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    }
     onPress();
   };
+
+  const isPrimary = variant === "primary" || variant === "nothing";
 
   return (
     <Animated.View style={[styles.shell, animatedStyle, style]}>
@@ -57,18 +64,31 @@ export function GradientButton({
         onPress={handlePress}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
+        android_ripple={{ color: isPrimary ? 'rgba(255,255,255,0.2)' : 'rgba(26,115,232,0.12)' }}
         style={({ pressed }) => [
           styles.button,
-          variant === "nothing" ? styles.nothingButton : styles.primaryButton,
-          disabled && styles.disabled
+          isPrimary ? styles.primaryButton : styles.secondaryButton,
+          disabled && styles.disabledButton,
+          pressed && !disabled && styles.pressed,
         ]}
       >
         <View style={styles.content}>
-          {loading ? <ActivityIndicator color={variant === "nothing" ? colors.ink : colors.white} /> : icon}
-          {!loading ? (
-            <Text style={[styles.label, variant === "nothing" && styles.nothingLabel]}>{label}</Text>
-          ) : null}
-          {variant === "nothing" && !loading && <View style={styles.redDot} />}
+          {loading ? (
+             <ActivityIndicator color={isPrimary ? colors.white : colors.primary} />
+          ) : (
+            <>
+              {icon}
+              <Text
+                style={[
+                  styles.label,
+                  isPrimary ? styles.primaryLabel : styles.secondaryLabel,
+                  disabled && styles.disabledLabel
+                ]}
+              >
+                {label}
+              </Text>
+            </>
+          )}
         </View>
       </Pressable>
     </Animated.View>
@@ -77,24 +97,28 @@ export function GradientButton({
 
 const styles = StyleSheet.create({
   shell: {
-    borderRadius: radius.full,
+    borderRadius: radius.pill, // Fully pill-shaped radius 100px
     overflow: "hidden"
   },
   button: {
     alignItems: "center",
-    borderRadius: radius.full,
+    borderRadius: radius.pill,
     flexDirection: "row",
     justifyContent: "center",
-    minHeight: 52,
+    minHeight: 48,
     paddingHorizontal: spacing.xl
   },
   primaryButton: {
-    backgroundColor: colors.ink
+    backgroundColor: colors.primary, // Filled blue #1A73E8
+    borderWidth: 0,
   },
-  nothingButton: {
-    backgroundColor: colors.bgBase,
-    borderColor: colors.ink,
-    borderWidth: 1.5
+  secondaryButton: {
+    backgroundColor: colors.primaryContainer, // Tonal #E8F0FE
+    borderWidth: 0
+  },
+  disabledButton: {
+    backgroundColor: colors.bgMuted,
+    borderWidth: 0,
   },
   content: {
     alignItems: "center",
@@ -102,25 +126,21 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     justifyContent: "center"
   },
-  disabled: {
-    opacity: 0.4
+  pressed: {
+    opacity: 0.92
   },
   label: {
-    color: colors.white,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.body,
-    letterSpacing: 0
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+    letterSpacing: 0.1
   },
-  nothingLabel: {
-    color: colors.ink,
-    fontFamily: fontFamily.monoBold,
-    textTransform: "uppercase"
+  primaryLabel: {
+    color: colors.white
   },
-  redDot: {
-    backgroundColor: "#FF0000",
-    borderRadius: 2,
-    height: 4,
-    marginLeft: 4,
-    width: 4
+  secondaryLabel: {
+    color: colors.primary // Blue text #1A73E8 on #E8F0FE
+  },
+  disabledLabel: {
+    color: colors.textDisabled
   }
 });

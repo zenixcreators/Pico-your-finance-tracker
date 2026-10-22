@@ -1,18 +1,39 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { BlurView } from "expo-blur";
-import * as Haptics from "expo-haptics";
+import React, { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import {
+  Keyboard,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  Platform,
+  Switch,
+  useWindowDimensions,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import BottomSheet, { BottomSheetBackdropProps, BottomSheetView } from "@gorhom/bottom-sheet";
-import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
+import * as Haptics from "expo-haptics";
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  useReducedMotion,
+  Easing,
+  runOnJS,
+  useAnimatedKeyboard,
+  cancelAnimation,
+} from "react-native-reanimated";
 
-import { AmountText } from "@/components/ui/AmountText";
-import { CategoryBadge } from "@/components/ui/CategoryBadge";
-import { GradientButton } from "@/components/ui/GradientButton";
+import { AmountDisplay } from "@/components/ui/AmountDisplay";
+import { Chip } from "@/components/ui/Chip";
+import { SectionLabel } from "@/components/ui/SectionLabel";
 import { useMoneyStore } from "@/state/MoneyStore";
 import { colors } from "@/theme/colors";
 import { radius, spacing } from "@/theme/spacing";
-import { fontFamily, fontSize } from "@/theme/typography";
+import { fontFamily } from "@/theme/typography";
+import { recordMerchantUsage } from "@/state/merchantMemory";
 
 type PaymentCaptureModalProps = {
   transaction?: {
@@ -20,456 +41,598 @@ type PaymentCaptureModalProps = {
     amount: number;
     merchant: string;
     paymentApp: string;
-    timestamp: Date;
+    timestamp: Date | string;
     reason?: string;
     categoryId?: string;
+    refundedAmount?: number;
   };
   visible: boolean;
   onClose: () => void;
+  onDelete?: (id: string) => void;
   onSave: (payload: {
     amount: number;
     merchant: string;
     reason: string;
     categoryId: string;
     paymentApp: string;
+    refundedAmount?: number;
+    timestamp?: string;
   }) => void;
 };
 
-function placeholderForNow(date: Date): string {
-  const hour = date.getHours();
+const paymentApps = ["Cash", "UPI", "Card", "GPay", "PhonePe", "Paytm", "Cred"];
 
-  if (hour < 12) {
-    return "Breakfast? Coffee?";
-  }
-
-  if (hour < 17) {
-    return "Lunch? Groceries?";
-  }
-
-  return "Dinner? Entertainment?";
+function getPaymentAppIcon(app: string): string {
+  const name = app.toLowerCase();
+  if (name.includes("cash")) return "cash-outline";
+  if (name.includes("upi")) return "qr-code-outline";
+  if (name.includes("card")) return "card-outline";
+  if (name.includes("gpay")) return "wallet-outline";
+  if (name.includes("phonepe")) return "flash-outline";
+  if (name.includes("paytm")) return "phone-portrait-outline";
+  if (name.includes("cred")) return "shield-checkmark-outline";
+  return "card-outline";
 }
 
-function BlurBackdrop({ style }: BottomSheetBackdropProps) {
-  return (
-    <View style={style}>
-      <BlurView intensity={64} tint="dark" style={StyleSheet.absoluteFill} />
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(0,0,0,0.5)" }]} />
-    </View>
+function parseAmount(value: string): number {
+  const cleaned = value.replace(/[^\d.]/g, "");
+  const firstDot = cleaned.indexOf(".");
+  const normalized =
+    firstDot === -1
+      ? cleaned
+      : `${cleaned.slice(0, firstDot + 1)}${cleaned.slice(firstDot + 1).replace(/\./g, "")}`;
+  return Number(normalized);
+}
+
+export function PaymentCaptureModal({
+  transaction,
+  visible,
+  onClose,
+  onSave,
+  onDelete,
+}: PaymentCaptureModalProps) {
+  const { height: screenHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const reduceMotion = useReducedMotion();
+  const { categories, settings, transactions } = useMoneyStore();
+  const currencySymbol = settings?.currency || "₹";
+
+  const [isMounted, setIsMounted] = useState(visible);
+  const [prevTransactionId, setPrevTransactionId] = useState<string | undefined>(transaction?.id);
+
+  // Synchronous form prefill state initialization
+  const [amountText, setAmountText] = useState(() =>
+    transaction?.amount ? String(transaction.amount) : ""
   );
-}
-
-export function PaymentCaptureModal({ transaction, visible, onClose, onSave }: PaymentCaptureModalProps) {
-  const { categories } = useMoneyStore();
-  const sheetRef = useRef<BottomSheet>(null);
-  const inputRef = useRef<TextInput>(null);
-  const [amountText, setAmountText] = useState("");
-  const [merchant, setMerchant] = useState("");
-  const [paymentApp, setPaymentApp] = useState("GPay");
-  const [reason, setReason] = useState("");
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>("");
+  const [merchant, setMerchant] = useState(() => transaction?.merchant ?? "");
+  const [paymentApp, setPaymentApp] = useState(() => transaction?.paymentApp ?? "Cash");
+  const [selectedCategoryId, setSelectedCategoryId] = useState(() =>
+    transaction?.categoryId ?? categories[0]?.id ?? ""
+  );
+  const [rememberMerchant, setRememberMerchant] = useState(true);
+  const [updatePastTransactions, setUpdatePastTransactions] = useState(false);
+  const [refundedAmount, setRefundedAmount] = useState<number>(
+    () => transaction?.refundedAmount ?? 0
+  );
   const [saving, setSaving] = useState(false);
-  const checkScale = useSharedValue(0);
-  const snapPoints = useMemo(() => ["82%"], []);
-  const placeholder = useMemo(() => placeholderForNow(new Date()), []);
-  const amount = useMemo(() => {
-    const sanitized = amountText.replace(/,/g, ".");
-    return Number(sanitized);
-  }, [amountText]);
-  const canSave =
-    reason.trim().length >= 3 && merchant.trim().length >= 2 && !isNaN(amount) && amount > 0 && selectedCategoryId.length > 0 && !saving;
+  const [merchantFocused, setMerchantFocused] = useState(false);
 
-  useEffect(() => {
-    if (visible) {
-      setAmountText(transaction?.amount ? String(transaction.amount) : "");
-      setMerchant(transaction?.merchant ?? "");
-      setPaymentApp(transaction?.paymentApp ?? "GPay");
-      setReason(transaction?.reason ?? "");
-      setSelectedCategoryId(transaction?.categoryId ?? categories[0]?.id ?? "");
-      sheetRef.current?.snapToIndex(0);
-      const focusTimer = setTimeout(() => inputRef.current?.focus(), 280);
+  // Synchronously update prefill state when transaction changes or modal opens
+  if (visible && transaction?.id !== prevTransactionId) {
+    setPrevTransactionId(transaction?.id);
+    setAmountText(transaction?.amount ? String(transaction.amount) : "");
+    setMerchant(transaction?.merchant ?? "");
+    setPaymentApp(transaction?.paymentApp ?? "Cash");
+    setSelectedCategoryId(transaction?.categoryId ?? categories[0]?.id ?? "");
+    setRefundedAmount(transaction?.refundedAmount ?? 0);
+    setUpdatePastTransactions(false);
+  }
 
-      return () => clearTimeout(focusTimer);
-    }
+  // Single shared values for slide animation & backdrop opacity
+  const sheetHeight = Math.round(screenHeight * 0.88);
+  const sheetTranslateY = useSharedValue(visible ? 0 : sheetHeight);
+  const backdropOpacity = useSharedValue(visible ? 0.4 : 0);
 
-    sheetRef.current?.close();
-    Keyboard.dismiss();
-    return undefined;
-  }, [visible]);
+  const customEasing = Easing.bezier(0.2, 0, 0, 1);
 
-  useEffect(() => {
-    if (!visible) {
-      setAmountText("");
-      setMerchant("");
-      setPaymentApp("GPay");
-      setReason("");
-      setSelectedCategoryId("");
-      setSaving(false);
-      checkScale.value = 0;
-    }
-  }, [checkScale, visible]);
+  // Keyboard offset animation
+  const keyboard = useAnimatedKeyboard();
 
-  const handleTagPress = (categoryId: string, name: string) => {
-    setSelectedCategoryId(categoryId);
-    setReason((current) => (current.trim().length > 0 ? current : name));
-  };
-
-  const handleSave = async () => {
-    if (!canSave) {
-      return;
-    }
-
-    setSaving(true);
-    await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    onSave({
-      amount,
-      merchant: merchant.trim(),
-      reason: reason.trim(),
-      categoryId: selectedCategoryId,
-      paymentApp: paymentApp.trim() || "Manual"
-    });
-    checkScale.value = withSequence(withTiming(1, { duration: 180 }), withTiming(1, { duration: 420 }));
-    setTimeout(() => {
-      sheetRef.current?.close();
-      onClose();
-    }, 600);
-  };
-
-  const handleClose = useCallback(() => {
+  const handleFinishClose = useCallback(() => {
+    setIsMounted(false);
     onClose();
   }, [onClose]);
 
-  const checkStyle = useAnimatedStyle(() => ({
-    opacity: checkScale.value,
-    transform: [{ scale: 0.72 + checkScale.value * 0.28 }]
-  }));
+  useEffect(() => {
+    if (visible) {
+      setIsMounted(true);
+      if (reduceMotion) {
+        sheetTranslateY.value = 0;
+        backdropOpacity.value = 0.4;
+      } else {
+        sheetTranslateY.value = sheetHeight;
+        backdropOpacity.value = 0;
 
-  const payment = transaction ?? {
-    amount,
-    merchant: merchant.trim() || "New payment",
-    paymentApp: paymentApp.trim() || "Manual",
-    timestamp: new Date()
+        sheetTranslateY.value = withTiming(0, {
+          duration: 280,
+          easing: customEasing,
+        });
+        backdropOpacity.value = withTiming(0.4, {
+          duration: 280,
+          easing: customEasing,
+        });
+      }
+    } else if (isMounted) {
+      Keyboard.dismiss();
+      if (reduceMotion) {
+        sheetTranslateY.value = sheetHeight;
+        backdropOpacity.value = 0;
+        handleFinishClose();
+      } else {
+        backdropOpacity.value = withTiming(0, {
+          duration: 220,
+          easing: customEasing,
+        });
+        sheetTranslateY.value = withTiming(
+          sheetHeight,
+          {
+            duration: 220,
+            easing: customEasing,
+          },
+          (finished) => {
+            if (finished) {
+              runOnJS(handleFinishClose)();
+            }
+          }
+        );
+      }
+    }
+
+    return () => {
+      cancelAnimation(sheetTranslateY);
+      cancelAnimation(backdropOpacity);
+    };
+  }, [visible]);
+
+  const requestClose = useCallback(() => {
+    Keyboard.dismiss();
+    if (reduceMotion) {
+      sheetTranslateY.value = sheetHeight;
+      backdropOpacity.value = 0;
+      handleFinishClose();
+    } else {
+      backdropOpacity.value = withTiming(0, {
+        duration: 220,
+        easing: customEasing,
+      });
+      sheetTranslateY.value = withTiming(
+        sheetHeight,
+        {
+          duration: 220,
+          easing: customEasing,
+        },
+        (finished) => {
+          if (finished) {
+            runOnJS(handleFinishClose)();
+          }
+        }
+      );
+    }
+  }, [reduceMotion, sheetHeight, handleFinishClose]);
+
+  const amount = useMemo(() => parseAmount(amountText), [amountText]);
+  const canSave =
+    merchant.trim().length >= 2 &&
+    !isNaN(amount) &&
+    amount > 0 &&
+    selectedCategoryId.length > 0 &&
+    !saving;
+
+  const pastMatchingCount = useMemo(() => {
+    const norm = merchant.trim().toLowerCase();
+    if (!norm || !transaction?.id) return 0;
+    return transactions.filter(
+      (t) =>
+        t.id !== transaction.id &&
+        t.merchant.trim().toLowerCase() === norm &&
+        t.categoryId !== selectedCategoryId
+    ).length;
+  }, [merchant, selectedCategoryId, transaction, transactions]);
+
+  const handleSave = async () => {
+    if (!canSave) return;
+    setSaving(true);
+    if (Platform.OS !== "web") {
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
+        () => undefined
+      );
+    }
+    const cleanMerchantName = merchant.trim();
+    if (rememberMerchant && cleanMerchantName && selectedCategoryId) {
+      await recordMerchantUsage(
+        cleanMerchantName,
+        selectedCategoryId,
+        paymentApp.trim()
+      );
+    }
+
+    const timestampIso = transaction?.timestamp
+      ? transaction.timestamp instanceof Date
+        ? transaction.timestamp.toISOString()
+        : String(transaction.timestamp)
+      : undefined;
+
+    onSave({
+      amount,
+      merchant: cleanMerchantName,
+      reason: transaction?.reason || "Manual entry",
+      categoryId: selectedCategoryId,
+      paymentApp: paymentApp.trim(),
+      refundedAmount,
+      timestamp: timestampIso,
+    });
+
+    setSaving(false);
+    requestClose();
   };
 
-  if (!visible) {
-    return null;
-  }
+  const handleDelete = () => {
+    if (transaction?.id && onDelete) {
+      onDelete(transaction.id);
+      requestClose();
+    }
+  };
+
+  // Reanimated Animated Styles
+  const backdropAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: backdropOpacity.value,
+  }));
+
+  const sheetAnimatedStyle = useAnimatedStyle(() => {
+    const kbOffset = Platform.OS === "ios" ? keyboard.height.value : 0;
+    return {
+      transform: [
+        { translateY: sheetTranslateY.value },
+        { translateY: -kbOffset },
+      ],
+    };
+  });
+
+  if (!visible && !isMounted) return null;
 
   return (
-    <BottomSheet
-      backdropComponent={BlurBackdrop}
-      backgroundStyle={styles.sheetBackground}
-      enablePanDownToClose
-      handleIndicatorStyle={styles.handle}
-      index={0}
-      keyboardBehavior="interactive"
-      keyboardBlurBehavior="restore"
-      onClose={handleClose}
-      ref={sheetRef}
-      snapPoints={snapPoints}
+    <Modal
+      visible={isMounted}
+      transparent
+      animationType="none"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={requestClose}
     >
-      <BottomSheetView style={styles.content}>
-        <View style={styles.summaryCard}>
-          <View style={styles.summaryHeader}>
-            <View style={styles.appGroup}>
-              <View style={styles.appIcon}>
-                <Ionicons color={colors.textPrimary} name="card" size={18} />
-              </View>
-              <TextInput
-                accessibilityLabel="Payment app"
-                onChangeText={setPaymentApp}
-                placeholder="Payment app"
-                placeholderTextColor={colors.textDisabled}
-                style={styles.inlineInput}
-                value={paymentApp}
-              />
-            </View>
-            <Text style={styles.timestamp}>
-              {payment.timestamp.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
-            </Text>
-          </View>
-          <AmountText amount={amount > 0 ? amount : payment.amount} size="large" />
-          <View style={styles.summaryInputs}>
-            <TextInput
-              accessibilityLabel="Payment amount"
-              keyboardType="numeric"
-              onChangeText={setAmountText}
-              placeholder="Amount"
-              placeholderTextColor={colors.textDisabled}
-              style={styles.summaryInput}
-              value={amountText}
-            />
-            <TextInput
-              accessibilityLabel="Merchant name"
-              onChangeText={setMerchant}
-              placeholder="Merchant"
-              placeholderTextColor={colors.textDisabled}
-              style={styles.summaryInput}
-              value={merchant}
-            />
-          </View>
-          <View style={styles.badge}>
-            <View style={styles.redDot} />
-            <Text style={styles.badgeText}>{transaction?.id ? "Editing transaction" : "Manual capture"}</Text>
-          </View>
-        </View>
+      <View style={styles.modalOverlay}>
+        {/* Dim Backdrop Scrim */}
+        <Animated.View style={[styles.backdrop, backdropAnimatedStyle]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={requestClose} />
+        </Animated.View>
 
-        <View style={styles.divider} />
-
-        <View style={styles.fieldGroup}>
-          <View style={styles.labelRow}>
-            <Text style={styles.label}>What was this for?</Text>
-            <View style={styles.redDot} />
-          </View>
-          <TextInput
-            accessibilityLabel="Reason for payment"
-            maxLength={120}
-            multiline
-            numberOfLines={3}
-            onChangeText={setReason}
-            placeholder={placeholder}
-            placeholderTextColor={colors.textDisabled}
-            ref={inputRef}
-            style={[styles.input, reason.length > 0 && styles.inputActive]}
-            textAlignVertical="top"
-            value={reason}
-          />
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tags}
-          keyboardShouldPersistTaps="handled"
+        {/* Animated Sheet Container */}
+        <Animated.View
+          style={[
+            styles.sheetContainer,
+            { height: sheetHeight, maxHeight: sheetHeight },
+            sheetAnimatedStyle,
+            { paddingBottom: Math.max(insets.bottom, 16) + 16 },
+          ]}
         >
-          {categories.map((category) => (
-            <CategoryBadge
-              key={category.id}
-              label={category.name}
-              onPress={() => handleTagPress(category.id, category.name)}
-              selected={selectedCategoryId === category.id}
-            />
-          ))}
-        </ScrollView>
+          {/* Top Indicator Handle */}
+          <View style={styles.handleWrap}>
+            <View style={styles.handle} />
+          </View>
 
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityLabel="Skip saving payment reason"
-            accessibilityRole="button"
-            onPress={onClose}
-            style={({ pressed }) => [styles.skipButton, pressed && styles.pressed]}
+          {/* Header with Title and Top-Right Save Button */}
+          <View style={styles.header}>
+            <Text style={styles.title}>
+              {transaction?.id ? "Edit expense" : "Add expense"}
+            </Text>
+
+            <View style={styles.headerActions}>
+              {transaction?.id && (
+                <Pressable
+                  onPress={handleDelete}
+                  accessibilityLabel="Delete expense"
+                  style={[styles.closeBtn, styles.deleteBtn]}
+                >
+                  <Ionicons name="trash-outline" size={18} color={colors.negative} />
+                </Pressable>
+              )}
+
+              <Pressable
+                onPress={handleSave}
+                disabled={!canSave}
+                accessibilityLabel="Save expense"
+                style={({ pressed }) => [
+                  styles.headerSaveBtn,
+                  !canSave && styles.headerSaveBtnDisabled,
+                  pressed && canSave && styles.pressed,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.headerSaveText,
+                    !canSave && styles.headerSaveTextDisabled,
+                  ]}
+                >
+                  Save
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={requestClose}
+                accessibilityLabel="Close modal"
+                style={styles.closeBtn}
+              >
+                <Ionicons name="close" size={20} color={colors.textPrimary} />
+              </Pressable>
+            </View>
+          </View>
+
+          {/* Scrollable Sheet Body */}
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.scrollContent}
+            style={{ flexShrink: 1 }}
           >
-            <Text style={styles.skipText}>Skip</Text>
-          </Pressable>
-          <GradientButton
-            accessibilityLabel="Save payment reason"
-            disabled={!canSave}
-            label="Save"
-            loading={saving}
-            onPress={handleSave}
-            style={styles.saveButton}
-          />
-          <Animated.View pointerEvents="none" style={[styles.check, checkStyle]}>
-            <Ionicons color={colors.white} name="checkmark" size={22} />
-          </Animated.View>
-        </View>
-      </BottomSheetView>
-    </BottomSheet>
+            {/* Amount Display (autoFocus false on open to avoid keyboard mid-slide jump) */}
+            <AmountDisplay
+              value={amountText}
+              onChangeText={setAmountText}
+              currencySymbol={currencySymbol}
+              autoFocus={false}
+            />
+
+            {refundedAmount > 0 && (
+              <View style={styles.refundModalBanner}>
+                <Ionicons name="arrow-undo-outline" size={16} color={colors.positive} />
+                <Text style={styles.refundModalText}>
+                  Refund applied: ₹{refundedAmount.toLocaleString("en-IN")}
+                </Text>
+                <Pressable
+                  onPress={() => setRefundedAmount(0)}
+                  style={styles.undoModalBtn}
+                >
+                  <Text style={styles.undoModalBtnText}>Undo refund</Text>
+                </Pressable>
+              </View>
+            )}
+
+            {/* Form Sections */}
+            <View style={styles.sectionsContainer}>
+              {/* Merchant Input */}
+              <View style={styles.section}>
+                <SectionLabel>Merchant</SectionLabel>
+                <TextInput
+                  style={[
+                    styles.merchantInput,
+                    merchantFocused && styles.merchantInputFocused,
+                  ]}
+                  value={merchant}
+                  onChangeText={setMerchant}
+                  placeholder="e.g. Starbucks"
+                  placeholderTextColor={colors.textDisabled}
+                  onFocus={() => setMerchantFocused(true)}
+                  onBlur={() => setMerchantFocused(false)}
+                />
+              </View>
+
+              {/* Payment Method */}
+              <View style={styles.section}>
+                <SectionLabel>Payment method</SectionLabel>
+                <View style={styles.chipsWrapRow}>
+                  {paymentApps.map((app) => (
+                    <Chip
+                      key={app}
+                      label={app}
+                      icon={getPaymentAppIcon(app)}
+                      selected={paymentApp === app}
+                      onPress={() => setPaymentApp(app)}
+                    />
+                  ))}
+                </View>
+              </View>
+
+              {/* Category Selection */}
+              <View style={styles.section}>
+                <SectionLabel>Category</SectionLabel>
+                <View style={styles.chipsWrapRow}>
+                  {categories.map((cat) => (
+                    <Chip
+                      key={cat.id}
+                      label={cat.name}
+                      icon={cat.emoji}
+                      selected={selectedCategoryId === cat.id}
+                      onPress={() => setSelectedCategoryId(cat.id)}
+                    />
+                  ))}
+                </View>
+              </View>
+
+              {/* Remember Merchant Toggle */}
+              <View style={styles.toggleRow}>
+                <Text style={styles.toggleLabel}>
+                  Remember category for this merchant
+                </Text>
+                <Switch
+                  value={rememberMerchant}
+                  onValueChange={setRememberMerchant}
+                  trackColor={{ false: colors.bgMuted, true: colors.primaryContainer }}
+                  thumbColor={rememberMerchant ? colors.primary : colors.white}
+                />
+              </View>
+            </View>
+          </ScrollView>
+
+          {/* Edge-to-edge solid background extension for gesture bar */}
+          <View style={styles.sheetBottomExtension} />
+        </Animated.View>
+      </View>
+    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdropOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: colors.overlay
+  modalOverlay: {
+    flex: 1,
+    justifyContent: "flex-end",
   },
-  sheetBackground: {
-    backgroundColor: colors.bgBase,
-    borderColor: colors.borderSubtle,
-    borderWidth: 1,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: -10 },
-    shadowOpacity: 0.15,
-    shadowRadius: 20,
-    elevation: 24
+  backdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0, 0, 0, 0.4)",
+  },
+  sheetContainer: {
+    width: "100%",
+    backgroundColor: colors.bgSurface,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 24,
+    paddingTop: 8,
+    position: "relative",
+  },
+  sheetBottomExtension: {
+    position: "absolute",
+    bottom: -300,
+    left: 0,
+    right: 0,
+    height: 300,
+    backgroundColor: colors.bgSurface,
+  },
+  handleWrap: {
+    alignItems: "center",
+    paddingVertical: 6,
   },
   handle: {
-    backgroundColor: colors.textDisabled,
+    width: 36,
     height: 4,
-    width: 44
+    borderRadius: 2,
+    backgroundColor: colors.borderSubtle,
   },
-  content: {
-    gap: spacing.lg,
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.sm
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
   },
-  summaryCard: {
-    backgroundColor: colors.bgBase,
-    borderColor: colors.borderSubtle,
-    borderRadius: radius.lg,
-    borderWidth: 1,
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: spacing.xs,
-    padding: spacing.lg
   },
-  summaryHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between"
+  title: {
+    fontFamily: fontFamily.display,
+    fontSize: 22,
+    fontWeight: "500",
+    color: colors.textPrimary,
   },
-  appGroup: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.xs
-  },
-  appIcon: {
-    alignItems: "center",
-    backgroundColor: colors.bgElevated,
-    borderColor: colors.borderSubtle,
-    borderWidth: 1,
+  closeBtn: {
+    width: 36,
+    height: 36,
     borderRadius: radius.full,
-    height: 32,
-    justifyContent: "center",
-    width: 32
-  },
-  appName: {
-    color: colors.textPrimary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.body,
-    letterSpacing: 0
-  },
-  inlineInput: {
-    color: colors.textPrimary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.body,
-    letterSpacing: 0,
-    minWidth: 72,
-    padding: 0
-  },
-  timestamp: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.xs,
-    letterSpacing: 0
-  },
-  merchant: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.md,
-    letterSpacing: 0
-  },
-  summaryInputs: {
-    flexDirection: "row",
-    gap: spacing.xs
-  },
-  summaryInput: {
     backgroundColor: colors.bgElevated,
-    borderColor: colors.borderSubtle,
-    borderRadius: radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  deleteBtn: {
+    backgroundColor: colors.bgSurface,
     borderWidth: 1,
-    color: colors.textPrimary,
+    borderColor: colors.borderSubtle,
+  },
+  headerSaveBtn: {
+    height: 36,
+    paddingHorizontal: 16,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerSaveBtnDisabled: {
+    backgroundColor: "#DADCE0",
+  },
+  headerSaveText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+    color: colors.white,
+  },
+  headerSaveTextDisabled: {
+    color: "#FFFFFF",
+  },
+  scrollContent: {
+    paddingBottom: 24,
+    gap: 16,
+  },
+  refundModalBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.primaryContainer,
+    borderRadius: radius.md,
+    padding: 10,
+    gap: 8,
+  },
+  refundModalText: {
     flex: 1,
     fontFamily: fontFamily.body,
-    fontSize: fontSize.body,
-    letterSpacing: 0,
-    minHeight: 44,
-    paddingHorizontal: spacing.sm
+    fontSize: 13,
+    color: colors.positive,
   },
-  badge: {
-    alignItems: "center",
-    alignSelf: "flex-start",
-    backgroundColor: colors.bgElevated,
-    borderColor: colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: radius.full,
-    flexDirection: "row",
-    gap: 6,
-    marginTop: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xxs
+  undoModalBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
   },
-  redDot: {
-    backgroundColor: "#FF0000",
-    borderRadius: 2,
-    height: 4,
-    width: 4
+  undoModalBtnText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
+    color: colors.primary,
   },
-  labelRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 6
+  sectionsContainer: {
+    gap: 20,
   },
-  badgeText: {
-    color: colors.textPrimary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.caption,
-    letterSpacing: 0
+  section: {
+    gap: 4,
   },
-  divider: {
-    backgroundColor: colors.borderSubtle,
-    height: 1
-  },
-  fieldGroup: {
-    gap: spacing.xs
-  },
-  label: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.sm,
-    letterSpacing: 0
-  },
-  input: {
-    backgroundColor: colors.bgElevated,
-    borderColor: colors.borderSubtle,
+  merchantInput: {
+    height: 52,
     borderRadius: radius.md,
+    backgroundColor: colors.bgSurface,
     borderWidth: 1,
-    color: colors.textPrimary,
+    borderColor: colors.borderSubtle,
+    paddingHorizontal: 16,
     fontFamily: fontFamily.body,
-    fontSize: fontSize.body,
-    letterSpacing: 0,
-    maxHeight: 112,
-    minHeight: 92,
-    padding: spacing.md
+    fontSize: 15,
+    color: colors.textPrimary,
   },
-  inputActive: {
-    borderColor: colors.borderActive
+  merchantInputFocused: {
+    borderColor: colors.primary,
+    borderWidth: 2,
   },
-  tags: {
-    gap: spacing.xs,
-    paddingRight: spacing.xl
-  },
-  actions: {
-    alignItems: "center",
+  chipsWrapRow: {
     flexDirection: "row",
-    gap: spacing.sm,
-    justifyContent: "space-between",
-    paddingTop: spacing.xs
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 4,
   },
-  skipButton: {
-    minHeight: 48,
-    justifyContent: "center",
-    paddingHorizontal: spacing.md
+  toggleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 4,
+  },
+  toggleLabel: {
+    fontFamily: fontFamily.body,
+    fontSize: 13,
+    color: colors.textSecondary,
+    flex: 1,
+    marginRight: 12,
   },
   pressed: {
-    opacity: 0.78
+    opacity: 0.88,
   },
-  skipText: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.body,
-    letterSpacing: 0
-  },
-  saveButton: {
-    flex: 1
-  },
-  check: {
-    alignItems: "center",
-    backgroundColor: colors.ink,
-    borderRadius: radius.full,
-    height: 40,
-    justifyContent: "center",
-    position: "absolute",
-    right: spacing.md,
-    width: 40
-  }
 });

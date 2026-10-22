@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { colors } from "@/theme/colors";
 import { radius, spacing } from "@/theme/spacing";
-import { fontFamily, fontSize } from "@/theme/typography";
+import { fontFamily } from "@/theme/typography";
 
 type AIInsightCardProps = {
   text?: string;
@@ -13,50 +13,53 @@ type AIInsightCardProps = {
   icon?: ReactNode;
 };
 
-export function AIInsightCard({ text, loading = false, emptyText = "No AI insight yet.", icon }: AIInsightCardProps) {
-  const body = loading ? "Generating insight..." : text ?? emptyText;
+export function AIInsightCard({ text, loading = false, emptyText = "Data acquisition in progress.", icon }: AIInsightCardProps) {
+  const body = loading ? "Synthesizing spending patterns..." : text ?? emptyText;
 
   return (
-    <View style={[styles.card, { borderColor: colors.info }]}>
-      <View style={[styles.border, { backgroundColor: colors.info }]} />
-      <View style={styles.icon}>
-        {icon ?? <Ionicons color={colors.info} name="sparkles" size={16} />}
+    <View style={styles.card}>
+      <View style={styles.header}>
+        <View style={styles.iconContainer}>
+          {icon ?? <Ionicons color={colors.primary} name="sparkles" size={16} />}
+        </View>
+        <Text style={styles.title}>Smart Insight</Text>
       </View>
-      <Text style={[styles.text, { color: colors.info }]}>{body}</Text>
+      <Text style={styles.text}>{body}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    alignItems: "flex-start",
     backgroundColor: colors.bgSurface,
     borderColor: colors.borderSubtle,
     borderWidth: 1,
-    borderRadius: radius.md,
-    flexDirection: "row",
+    borderRadius: radius["2xl"],
+    padding: spacing.lg,
     gap: spacing.sm,
-    minHeight: 72,
-    overflow: "hidden",
-    padding: spacing.md
   },
-  border: {
-    backgroundColor: colors.glassHighlight,
-    bottom: 0,
-    left: 0,
-    position: "absolute",
-    top: 0,
-    width: 3
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm
   },
-  icon: {
-    paddingTop: spacing.xxs
+  iconContainer: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.xs,
+    backgroundColor: colors.primaryContainer, // #E8F0FE
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  title: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+    color: colors.primary,
   },
   text: {
     color: colors.textPrimary,
-    flex: 1,
     fontFamily: fontFamily.body,
-    fontSize: fontSize.body,
-    letterSpacing: 0,
-    lineHeight: 22
+    fontSize: 14,
+    lineHeight: 20,
   }
 });

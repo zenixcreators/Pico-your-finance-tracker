@@ -1,10 +1,18 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
-import { parseNotification } from "@/utils/notificationParser";
+import { getAutoCategoryId, getNotificationSourceType, isDuplicateParsedTransaction, parseNotification } from "@/utils/notificationParser";
+import { transactionRepository, Transaction, TransactionStatus } from "@/state/transactionRepository";
+import { removeCategoryFromMemory } from "@/state/merchantMemory";
+import { migratePlaintextPinFromStorage } from "@/utils/security";
 import { categoryColors, colors } from "@/theme/colors";
+import { pushWidgetPayload } from "@/widgets/pushWidgetPayload";
+import { Alert, AppState, DeviceEventEmitter, Linking, NativeModules, PermissionsAndroid, Platform } from "react-native";
+import * as Haptics from "expo-haptics";
 
-const STORAGE_KEY = "moneyos:v1";
+const STORAGE_KEY = "pico:v1";
+
+export { Transaction, TransactionStatus } from "@/state/transactionRepository";
 
 export type Category = {
   id: string;
@@ -14,14 +22,12 @@ export type Category = {
   monthlyBudget: number;
 };
 
-export type Transaction = {
+export type ImportSession = {
   id: string;
-  amount: number;
-  merchant: string;
-  reason: string;
-  categoryId: string;
-  paymentApp: string;
   timestamp: string;
+  fileName: string;
+  transactionCount: number;
+  sourceType: "CSV" | "Excel" | "Text";
 };
 
 export type CategoryBreakdown = Category & {
@@ -32,16 +38,25 @@ export type CategoryBreakdown = Category & {
 
 export type WeeklySpendPoint = {
   day: string;
+  fullDate: string;
   amount: number;
+  transactions: number;
 };
 
 export type AppSettings = {
+  userName: string;
+  currency: string;
+  hasOnboarded: boolean;
   lockEnabled: boolean;
-  pin: string;
+  pin?: string;
   biometricEnabled: boolean;
-  monthlySalary: number;
+  monthlyBudget: number;
+  monthlySalary?: number;
   dailyLimit: number;
   privacyMode: boolean;
+  autoAddTrustedMerchants: boolean;
+  recentIcons: string[];
+  favoriteIcons: string[];
 };
 
 type AddTransactionInput = {
@@ -54,12 +69,16 @@ type AddTransactionInput = {
 
 type UpdateTransactionInput = AddTransactionInput & {
   timestamp?: string;
+  status?: TransactionStatus;
+  updatedAt?: string;
+  refundedAmount?: number;
 };
 
 type AddCategoryInput = {
   name: string;
   emoji: string;
   monthlyBudget: number;
+  color?: string;
 };
 
 type MoneyStoreValue = {
@@ -75,17 +94,23 @@ type MoneyStoreValue = {
   recentTransactions: Transaction[];
   categoryBreakdown: CategoryBreakdown[];
   weeklySpend: WeeklySpendPoint[];
+  todaySpent: number;
   totalSpent: number;
   topCategories: CategoryBreakdown[];
   notifications: string[];
   aiInsight: string;
+  importSessions: ImportSession[];
   addTransaction: (input: AddTransactionInput) => void;
+  importTransactions: (transactions: Transaction[], session: ImportSession) => void;
+  undoImportSession: (sessionId: string) => void;
   updateTransaction: (id: string, input: UpdateTransactionInput) => void;
   deleteTransaction: (id: string) => void;
   addCategory: (input: AddCategoryInput) => void;
   updateCategory: (id: string, input: AddCategoryInput) => void;
   deleteCategory: (id: string) => void;
   updateSettings: (input: Partial<AppSettings>) => void;
+  toggleFavoriteIcon: (icon: string) => void;
+  addRecentIcon: (icon: string) => void;
   lockApp: () => void;
   unlockApp: () => void;
   nextMonth: () => void;
@@ -95,31 +120,82 @@ type MoneyStoreValue = {
   addTransactionFromNotification: (input: { amount: number; merchant: string; paymentApp: string }) => void;
   simulateNotification: (text: string) => void;
   clearNotifications: () => void;
+  requestPermissions: () => Promise<boolean>;
+  checkNotificationPermission: () => Promise<"authorized" | "denied" | "unknown">;
 };
 
 type PersistedState = {
   categories: Category[];
   transactions: Transaction[];
   settings?: AppSettings;
+  importSessions?: ImportSession[];
 };
 
 const defaultCategories: Category[] = [
-  { id: "food", name: "Food", emoji: "🍔", color: categoryColors[1], monthlyBudget: 8500 },
-  { id: "grocery", name: "Grocery", emoji: "🧺", color: categoryColors[2], monthlyBudget: 6000 },
-  { id: "travel", name: "Travel", emoji: "🚗", color: categoryColors[3], monthlyBudget: 5000 },
-  { id: "health", name: "Health", emoji: "💊", color: categoryColors[4], monthlyBudget: 3500 },
-  { id: "fun", name: "Fun", emoji: "🎮", color: categoryColors[5], monthlyBudget: 4500 },
-  { id: "shopping", name: "Shopping", emoji: "🛍️", color: colors.grayMedium, monthlyBudget: 6500 },
-  { id: "bills", name: "Bills", emoji: "⚡", color: categoryColors[0], monthlyBudget: 9000 }
+  { id: "food", name: "Food", emoji: "restaurant", color: categoryColors[0], monthlyBudget: 8500 },
+  { id: "grocery", name: "Grocery", emoji: "cart", color: categoryColors[4], monthlyBudget: 6000 },
+  { id: "travel", name: "Travel", emoji: "car", color: categoryColors[1], monthlyBudget: 5000 },
+  { id: "health", name: "Health", emoji: "medkit", color: categoryColors[3], monthlyBudget: 3500 },
+  { id: "fun", name: "Fun", emoji: "game-controller", color: categoryColors[5], monthlyBudget: 4500 },
+  { id: "shopping", name: "Shopping", emoji: "bag-handle", color: categoryColors[2], monthlyBudget: 6500 },
+  { id: "bills", name: "Bills", emoji: "flash", color: categoryColors[6], monthlyBudget: 9000 },
+  { id: "uncategorized", name: "Other", emoji: "pricetag", color: categoryColors[7], monthlyBudget: 0 }
 ];
 
+const emojiToIconMap: Record<string, string> = {
+  "🍔": "restaurant",
+  "🧺": "cart",
+  "🚗": "car",
+  "💊": "medkit",
+  "🎮": "game-controller",
+  "🛍️": "bag-handle",
+  "⚡": "flash",
+  "•": "pricetag",
+  "🏦": "business",
+  "🏠": "home",
+  "💧": "water",
+  "📶": "wifi",
+  "🛡️": "shield-checkmark",
+  "💰": "cash",
+  "⛽": "speedometer",
+  "🚕": "car-sport",
+  "🚇": "subway",
+  "✈️": "airplane",
+  "🚲": "bicycle",
+  "🚂": "train",
+  "☕": "cafe",
+  "🛒": "basket",
+  "🧼": "flask",
+  "💈": "cut",
+  "🧹": "brush",
+  "🛠️": "construct",
+  "🪴": "leaf",
+  "🛌": "bed",
+  "🎬": "film",
+  "🎟️": "ticket",
+  "🎧": "headset",
+  "🎨": "color-palette",
+  "🧩": "extension-puzzle",
+  "👟": "walk"
+};
+
+const migrateIcon = (icon: string): string => {
+  const trimmed = icon.trim();
+  return emojiToIconMap[trimmed] || trimmed;
+};
+
 const defaultSettings: AppSettings = {
+  userName: "",
+  currency: "₹",
+  hasOnboarded: false,
   lockEnabled: false,
-  pin: "1234",
   biometricEnabled: false,
-  monthlySalary: 50000,
+  monthlyBudget: 50000,
   dailyLimit: 2000,
-  privacyMode: false
+  privacyMode: false,
+  autoAddTrustedMerchants: false,
+  recentIcons: [],
+  favoriteIcons: []
 };
 
 const MoneyStoreContext = createContext<MoneyStoreValue | null>(null);
@@ -149,73 +225,272 @@ const sortNewest = (items: Transaction[] | undefined | null): Transaction[] => {
 };
 
 const makeId = (prefix: string): string => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const legacyCategoryColors = new Set(["#050505", "#242424", "#3D3D3D", "#5A5A5A", "#777777", "#949494"]);
+
+const refreshCategoryColors = (items: Category[]): Category[] =>
+  items.map((category, index) => {
+    const defaultCat = defaultCategories.find((d) => d.id === category.id);
+    if (defaultCat) {
+      return { ...category, color: defaultCat.color };
+    }
+    return {
+      ...category,
+      color: !category.color || legacyCategoryColors.has(category.color)
+        ? categoryColors[index % categoryColors.length]
+        : category.color
+    };
+  });
 
 export function MoneyStoreProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
+  const [hasShownPermissions, setHasShownPermissions] = useState(false);
   const [categories, setCategories] = useState<Category[]>(defaultCategories);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [settings, setSettings] = useState<AppSettings>(defaultSettings);
+  const [importSessions, setImportSessions] = useState<ImportSession[]>([]);
   const [locked, setLocked] = useState(false);
   const [resetVersion, setResetVersion] = useState(0);
   const [selectedMonth, setSelectedMonth] = useState(() => new Date());
   const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([]);
+  const categoriesRef = useRef(categories);
+  const transactionsRef = useRef(transactions);
+  const settingsRef = useRef(settings);
+  const sessionsRef = useRef(importSessions);
+
+  useEffect(() => {
+    categoriesRef.current = categories;
+  }, [categories]);
+
+  useEffect(() => {
+    transactionsRef.current = transactions;
+  }, [transactions]);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
+  useEffect(() => {
+    sessionsRef.current = importSessions;
+  }, [importSessions]);
+
+  useEffect(() => {
+    const unsubscribe = transactionRepository.subscribe((newTxs) => {
+      setTransactions(newTxs as Transaction[]);
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener("pico:transactionAdded", (newTx: Transaction) => {
+      if (!newTx || !newTx.id) return;
+      if (Platform.OS === "android") {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+    });
+
+    return () => {
+      sub.remove();
+    };
+  }, []);
+
+  // Prompt permission ONLY ONCE using persistent storage key
+  useEffect(() => {
+    if (loading || Platform.OS !== 'android') return;
+
+    const PROMPT_KEY = "pico:hasPromptedPermission:v1";
+    AsyncStorage.getItem(PROMPT_KEY).then((prompted) => {
+      if (!prompted) {
+        AsyncStorage.setItem(PROMPT_KEY, "true").catch(() => undefined);
+        Alert.alert(
+          "Auto-Detection",
+          "Enable notification access to automatically track bank spends as they happen.",
+          [
+            { text: "Later", style: "cancel" },
+            { text: "Enable Now", onPress: () => requestPermissions() }
+          ]
+        );
+      }
+    }).catch(() => undefined);
+  }, [loading]);
+
+  const applyPersistedState = useCallback((raw: string | null, shouldApplyLock: boolean) => {
+    if (!raw) return;
+
+    try {
+        const parsed = JSON.parse(raw) as PersistedState;
+        if (!parsed) return;
+
+        // Migrate legacy emojis to vector icons
+        const rawCategories = (parsed.categories || []).map(cat => ({
+          ...cat,
+          emoji: cat?.emoji ? migrateIcon(cat.emoji) : "pricetag"
+        }));
+
+        // Only use defaults if storage is totally empty
+        const nextCategories = rawCategories.length > 0
+          ? refreshCategoryColors(rawCategories)
+          : defaultCategories;
+
+        const nextSettings = parsed.settings ? { ...defaultSettings, ...parsed.settings } : settingsRef.current;
+        const nextSessions = Array.isArray(parsed.importSessions) ? parsed.importSessions : [];
+
+        if (nextSettings.pin) {
+          migratePlaintextPinFromStorage().catch(() => undefined);
+          delete (nextSettings as any).pin;
+        }
+
+        if (typeof (nextSettings as any).monthlySalary === "number") {
+          if (!nextSettings.monthlyBudget || nextSettings.monthlyBudget === 0) {
+            nextSettings.monthlyBudget = (nextSettings as any).monthlySalary;
+          }
+          delete (nextSettings as any).monthlySalary;
+        }
+
+        if (JSON.stringify(nextCategories) !== JSON.stringify(categoriesRef.current)) {
+          setCategories(nextCategories);
+        }
+
+        if (parsed.settings && JSON.stringify(nextSettings) !== JSON.stringify(settingsRef.current)) {
+          setSettings(nextSettings);
+        }
+
+        if (JSON.stringify(nextSessions) !== JSON.stringify(sessionsRef.current)) {
+            setImportSessions(nextSessions);
+        }
+
+        if (shouldApplyLock && parsed.settings) {
+          setLocked(nextSettings.lockEnabled);
+        }
+    } catch (e) {
+        console.warn("Restore failed", e);
+    }
+  }, []);
+
+  const syncFromStorage = useCallback(async () => {
+    try {
+      const repoTxs = await transactionRepository.getAll();
+      setTransactions(repoTxs as Transaction[]);
+      const raw = await AsyncStorage.getItem(STORAGE_KEY);
+      applyPersistedState(raw, false);
+    } catch (error) {
+      console.warn("Failed to sync Pico storage", error);
+    }
+  }, [applyPersistedState]);
 
   useEffect(() => {
     let mounted = true;
 
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => {
-        if (!mounted || !raw) {
-          return;
-        }
+    async function initStore() {
+      await transactionRepository.ensureMigrated();
+      const repoTxs = await transactionRepository.getAll();
+      if (mounted) {
+        setTransactions(repoTxs as Transaction[]);
+      }
 
-        const parsed = JSON.parse(raw) as PersistedState;
-        setCategories(parsed.categories && Array.isArray(parsed.categories) && parsed.categories.length > 0 ? parsed.categories : defaultCategories);
-        setTransactions(Array.isArray(parsed.transactions) ? parsed.transactions : []);
-        if (parsed.settings) {
-          const nextSettings = { ...defaultSettings, ...parsed.settings };
-          setSettings(nextSettings);
-          setLocked(nextSettings.lockEnabled);
-        }
-      })
-      .finally(() => {
-        if (mounted) {
-          setLoading(false);
-        }
-      });
+      const raw = await AsyncStorage.getItem(STORAGE_KEY);
+      if (mounted && raw) {
+        applyPersistedState(raw, true);
+      }
+
+      if (mounted) {
+        setLoading(false);
+      }
+    }
+
+    initStore();
 
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [applyPersistedState]);
+
+  useEffect(() => {
+    if (loading) {
+      return undefined;
+    }
+
+    const appStateSubscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        syncFromStorage();
+      } else if (state === "background" || state === "inactive") {
+        if (settingsRef.current.lockEnabled) {
+          setLocked(true);
+        }
+      }
+    });
+
+    let syncTimer: ReturnType<typeof setInterval> | undefined;
+    if (Platform.OS === "android") {
+      syncTimer = setInterval(syncFromStorage, 3000);
+      syncFromStorage();
+    }
+
+    return () => {
+      appStateSubscription.remove();
+      if (syncTimer) clearInterval(syncTimer);
+    };
+  }, [loading, syncFromStorage]);
 
   useEffect(() => {
     if (loading) {
       return;
     }
 
-    const payload: PersistedState = { categories, transactions, settings };
+    const payload = { categories, settings, importSessions };
     AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(payload)).catch(() => undefined);
-  }, [categories, loading, settings, transactions]);
+  }, [categories, loading, settings, importSessions]);
 
   const getCategoryById = (id: string): Category =>
     categories.find((category) => category.id === id) ?? {
       id: "uncategorized",
       name: "Other",
-      emoji: "•",
+      emoji: "pricetag",
       color: colors.textSecondary,
       monthlyBudget: 0
     };
 
+  const confirmedTransactions = useMemo(
+    () => transactions.filter((t) => t.status === "confirmed" || !t.status),
+    [transactions]
+  );
+
   const monthTransactions = useMemo(
-    () => sortNewest(transactions.filter((transaction) => isSameMonth(transaction.timestamp, selectedMonth))),
-    [selectedMonth, transactions]
+    () => sortNewest(confirmedTransactions.filter((transaction) => isSameMonth(transaction.timestamp, selectedMonth))),
+    [selectedMonth, confirmedTransactions]
   );
 
   const totalSpent = useMemo(
-    () => monthTransactions.reduce((sum, transaction) => sum + (Number(transaction.amount) || 0), 0),
+    () =>
+      monthTransactions.reduce(
+        (sum, transaction) =>
+          sum + Math.max(0, (Number(transaction.amount) || 0) - (Number(transaction.refundedAmount) || 0)),
+        0
+      ),
     [monthTransactions]
   );
+
+  const todaySpent = useMemo(() => {
+    const now = new Date();
+    return confirmedTransactions
+      .filter((t) => {
+        const d = new Date(t.timestamp);
+        return (
+          d.getFullYear() === now.getFullYear() &&
+          d.getMonth() === now.getMonth() &&
+          d.getDate() === now.getDate()
+        );
+      })
+      .reduce(
+        (sum, t) => sum + Math.max(0, (Number(t.amount) || 0) - (Number(t.refundedAmount) || 0)),
+        0
+      );
+  }, [confirmedTransactions]);
+
+  // Sync real-time telemetry & Pico payload to Android Home Screen Widget
+  useEffect(() => {
+    if (loading || Platform.OS !== "android") return;
+    pushWidgetPayload().catch(() => undefined);
+  }, [todaySpent, confirmedTransactions, settings, loading]);
 
   const categoryBreakdown = useMemo(() => {
     const now = new Date();
@@ -227,13 +502,21 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
     return categories
       .map((category) => {
         const categoryTransactions = monthTransactions.filter((transaction) => transaction.categoryId === category.id);
-        const amount = categoryTransactions.reduce((sum, transaction) => sum + (Number(transaction.amount) || 0), 0);
-        const previousWeekAmount = transactions
+        const amount = categoryTransactions.reduce(
+          (sum, transaction) =>
+            sum + Math.max(0, (Number(transaction.amount) || 0) - (Number(transaction.refundedAmount) || 0)),
+          0
+        );
+        const previousWeekAmount = confirmedTransactions
           .filter((transaction) => {
             const date = new Date(transaction.timestamp);
             return transaction.categoryId === category.id && date >= previousWeekStart && date < weekStart;
           })
-          .reduce((sum, transaction) => sum + (Number(transaction.amount) || 0), 0);
+          .reduce(
+            (sum, transaction) =>
+              sum + Math.max(0, (Number(transaction.amount) || 0) - (Number(transaction.refundedAmount) || 0)),
+            0
+          );
 
         return {
           ...category,
@@ -244,42 +527,60 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
       })
       .filter((category) => category.amount > 0)
       .sort((left, right) => right.amount - left.amount);
-  }, [categories, monthTransactions, totalSpent, transactions]);
+  }, [categories, monthTransactions, totalSpent, confirmedTransactions]);
 
   const weeklySpend = useMemo(() => {
     const labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    const totals = labels.map((day) => ({ day, amount: 0 }));
+
     const now = new Date();
-    const monday = new Date(now);
-    const day = monday.getDay();
-    const diff = monday.getDate() - day + (day === 0 ? -6 : 1);
+    const isCurrentMonth = selectedMonth.getMonth() === now.getMonth() &&
+                          selectedMonth.getFullYear() === now.getFullYear();
+
+    // Calculate the start of the week (Monday) based on anchor
+    const anchor = isCurrentMonth ? new Date() : new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() + 1, 0);
+    anchor.setHours(0,0,0,0);
+
+    const dayOfWeek = anchor.getDay(); // 0 is Sun, 1 is Mon...
+    const diff = anchor.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
+
+    const monday = new Date(anchor);
     monday.setDate(diff);
-    monday.setHours(0, 0, 0, 0);
+    monday.setHours(0,0,0,0);
 
-    transactions.forEach((transaction) => {
-      const date = new Date(transaction.timestamp);
-      const delta = Math.floor((date.getTime() - monday.getTime()) / 86400000);
-      if (delta >= 0 && delta < 7) {
-        totals[delta].amount += (Number(transaction.amount) || 0);
-      }
+    return labels.map((label, index) => {
+      const targetDay = new Date(monday);
+      targetDay.setDate(monday.getDate() + index);
+      const nextDay = new Date(targetDay);
+      nextDay.setDate(targetDay.getDate() + 1);
+
+      // Filter transactions strictly within this 24-hour window
+      const dayTxs = confirmedTransactions.filter(t => {
+        const tDate = new Date(t.timestamp);
+        return tDate >= targetDay && tDate < nextDay;
+      });
+
+      const daySum = dayTxs.reduce(
+        (sum, t) => sum + Math.max(0, (Number(t.amount) || 0) - (Number(t.refundedAmount) || 0)),
+        0
+      );
+
+      return {
+        day: label,
+        fullDate: targetDay.toISOString().split('T')[0],
+        amount: daySum,
+        transactions: dayTxs.length
+      };
     });
-
-    return totals;
-  }, [transactions]);
+  }, [transactions, selectedMonth]);
 
   const topCategories = categoryBreakdown.slice(0, 2);
-  const recentTransactions = sortNewest(transactions).slice(0, 5);
+  const recentTransactions = sortNewest(confirmedTransactions).slice(0, 5);
 
   const notifications = useMemo(() => {
     const alerts: string[] = [];
 
     // Daily limit check
     if (settings.dailyLimit > 0) {
-      const today = new Date().toISOString().split("T")[0];
-      const todaySpent = transactions
-        .filter((tx) => tx.timestamp.startsWith(today))
-        .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
-
       if (todaySpent >= settings.dailyLimit) {
         alerts.push(`You have exceeded your daily limit of ₹${settings.dailyLimit.toLocaleString("en-IN")}!`);
       } else if (todaySpent >= settings.dailyLimit * 0.8) {
@@ -296,54 +597,81 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
       }
     });
 
-    // Salary/Savings alerts
-    if (settings.monthlySalary > 0) {
-      if (totalSpent >= settings.monthlySalary) {
-        alerts.push("You have spent more than your monthly salary!");
-      } else if (totalSpent >= settings.monthlySalary * 0.9) {
-        alerts.push("You have spent 90% of your salary.");
+    // Monthly budget alerts
+    if (settings.monthlyBudget > 0) {
+      if (totalSpent >= settings.monthlyBudget) {
+        alerts.push("You have spent more than your monthly budget!");
+      } else if (totalSpent >= settings.monthlyBudget * 0.9) {
+        alerts.push("You have spent 90% of your monthly budget.");
       }
     }
 
     return alerts.filter(alert => !dismissedAlerts.includes(alert));
-  }, [categoryBreakdown, settings.monthlySalary, totalSpent, dismissedAlerts]);
+  }, [categoryBreakdown, settings.monthlyBudget, totalSpent, dismissedAlerts, transactions, settings.dailyLimit]);
 
   const clearNotifications = () => {
-    // We get the current list of alerts and add them to dismissed
-    const currentAlerts: string[] = [];
+    setDismissedAlerts(prev => [...new Set([...prev, ...notifications])]);
+  };
 
-    if (settings.dailyLimit > 0) {
-      const today = new Date().toISOString().split("T")[0];
-      const todaySpent = transactions
-        .filter((tx) => tx.timestamp.startsWith(today))
-        .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
-      if (todaySpent >= settings.dailyLimit * 0.8) {
-        currentAlerts.push(`You have exceeded your daily limit of ₹${settings.dailyLimit.toLocaleString("en-IN")}!`);
-        currentAlerts.push(`Careful! You've used 80% of your daily limit.`);
+  const checkNotificationPermission = useCallback(async (): Promise<"authorized" | "denied" | "unknown"> => {
+    if (Platform.OS !== "android") return "authorized";
+    const RNAndroidNotificationListener = NativeModules.RNAndroidNotificationListener;
+    if (typeof RNAndroidNotificationListener?.getPermissionStatus === "function") {
+      try {
+        const status = await RNAndroidNotificationListener.getPermissionStatus();
+        return (status as "authorized" | "denied" | "unknown") || "unknown";
+      } catch (e) {
+        console.warn("Failed to get permission status:", e);
+        return "unknown";
       }
     }
+    return "unknown";
+  }, []);
 
-    categoryBreakdown.forEach((category) => {
-      if (category.monthlyBudget > 0 && category.amount >= category.monthlyBudget * 0.8) {
-        currentAlerts.push(`${category.name} has crossed this month's budget.`);
-        currentAlerts.push(`${category.name} is close to this month's budget.`);
-      }
-    });
+  const requestPermissions = async (): Promise<boolean> => {
+    if (Platform.OS !== "android") return true;
 
-    if (settings.monthlySalary > 0) {
-      if (totalSpent >= settings.monthlySalary * 0.9) {
-        currentAlerts.push("You have spent more than your monthly salary!");
-        currentAlerts.push("You have spent 90% of your salary.");
+    try {
+      // Guide user regarding Android 13+ Restricted Settings if permission toggles off immediately
+      Alert.alert(
+        "Permission Guide",
+        "If the switch turns OFF immediately in Android settings:\n\n1. Go to Settings -> Apps -> Pico\n2. Tap 3 dots (⋮) at top right\n3. Tap 'Allow restricted settings'\n4. Return and toggle Notification Access ON",
+        [
+          {
+            text: "Open Settings",
+            onPress: () => {
+              const RNAndroidNotificationListener = NativeModules.RNAndroidNotificationListener;
+              if (typeof RNAndroidNotificationListener?.requestPermission === "function") {
+                RNAndroidNotificationListener.requestPermission();
+              } else {
+                Linking.sendIntent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS");
+              }
+            }
+          }
+        ]
+      );
+
+      try {
+        await PermissionsAndroid.requestMultiple([
+          PermissionsAndroid.PERMISSIONS.RECEIVE_SMS,
+          PermissionsAndroid.PERMISSIONS.READ_SMS,
+        ]);
+      } catch {
+        // SMS permission prompt optional
       }
+
+      const status = await checkNotificationPermission();
+      return status === "authorized";
+    } catch (err) {
+      console.warn("Permission request error:", err);
+      return false;
     }
-
-    setDismissedAlerts(prev => [...new Set([...prev, ...currentAlerts])]);
   };
 
   const aiInsight = useMemo(() => {
     const top = categoryBreakdown[0];
-    const savings = settings.monthlySalary - totalSpent;
-    const savingsRate = settings.monthlySalary > 0 ? (savings / settings.monthlySalary) * 100 : 0;
+    const budgetRemaining = settings.monthlyBudget - totalSpent;
+    const budgetPercent = settings.monthlyBudget > 0 ? (totalSpent / settings.monthlyBudget) * 100 : 0;
 
     if (!top) {
       return "Add a few spends and MoneyOS will start finding patterns for you.";
@@ -360,73 +688,100 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
     // 2. High Velocity Spending
     const today = new Date().toISOString().split("T")[0];
     const todaySpent = transactions
-      .filter((tx) => tx.timestamp.startsWith(today))
+      .filter((tx) => tx.timestamp && tx.timestamp.includes(today))
       .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
 
     if (settings.dailyLimit > 0 && todaySpent > settings.dailyLimit * 1.5) {
         return `Intense spending day! You've spent 150% of your daily limit today. Maybe take a "No Spend" day tomorrow?`;
     }
 
-    // 3. Salary based insights
-    if (settings.monthlySalary > 0) {
-      if (savingsRate < 0) {
-        return `Attention: You've spent ₹${Math.abs(savings).toLocaleString("en-IN")} more than your salary. It's time to review your ${top.name} expenses.`;
+    // 3. Budget based insights
+    if (settings.monthlyBudget > 0) {
+      if (budgetPercent > 100) {
+        return `Attention: You've spent ₹${Math.abs(budgetRemaining).toLocaleString("en-IN")} over your monthly budget. It's time to review your ${top.name} expenses.`;
       }
-      if (savingsRate < 15) {
-        return `You've spent ${Math.round(100 - savingsRate)}% of your salary. Try to limit ${top.name} spending to boost your savings.`;
+      if (budgetPercent > 80) {
+        return `You've used ${Math.round(budgetPercent)}% of your monthly budget. Try to limit ${top.name} spending for the rest of the month.`;
       }
-      return `Excellent! You've saved ₹${savings.toLocaleString("en-IN")} (${Math.round(savingsRate)}%) of your salary. Keep it up!`;
+      return `On track! You have ₹${budgetRemaining.toLocaleString("en-IN")} remaining in your monthly budget.`;
     }
 
     return `${top.name} is your top category this month. A small weekly cap there would make the biggest difference.`;
-  }, [categoryBreakdown, settings.monthlySalary, totalSpent, transactions, settings.dailyLimit]);
+  }, [categoryBreakdown, settings.monthlyBudget, totalSpent, transactions, settings.dailyLimit]);
 
-  const addTransaction = (input: AddTransactionInput) => {
+  const addTransaction = (input: AddTransactionInput & { timestamp?: string }) => {
     const amount = Number(input.amount);
     if (isNaN(amount) || amount <= 0) {
       return;
     }
 
-    setTransactions((current) =>
-      sortNewest([
-        {
-          id: makeId("tx"),
-          amount,
-          merchant: input.merchant,
-          reason: input.reason,
-          categoryId: input.categoryId,
-          paymentApp: input.paymentApp,
-          timestamp: new Date().toISOString()
-        },
-        ...(current || [])
-      ])
-    );
+    const now = new Date().toISOString();
+    const newTx: Transaction = {
+      id: makeId("tx"),
+      amount,
+      merchant: input.merchant,
+      reason: input.reason,
+      categoryId: input.categoryId,
+      paymentApp: input.paymentApp,
+      timestamp: input.timestamp || now,
+      status: "confirmed",
+      updatedAt: now,
+    };
+
+    transactionRepository.upsert(newTx);
+  };
+
+  const importTransactions = (newTransactions: Transaction[], session: ImportSession) => {
+    setImportSessions((prev) => [session, ...prev]);
+    const repoTxs: Transaction[] = newTransactions.map((tx) => ({
+      ...tx,
+      status: tx.status || "confirmed",
+      updatedAt: tx.updatedAt || tx.timestamp || new Date().toISOString(),
+    }));
+    transactionRepository.bulkUpsert(repoTxs);
+  };
+
+  const undoImportSession = (sessionId: string) => {
+    const matching = transactionsRef.current.filter((tx) => tx.importSessionId === sessionId);
+    for (const tx of matching) {
+      transactionRepository.remove(tx.id);
+    }
+    setImportSessions((prev) => prev.filter((s) => s.id !== sessionId));
   };
 
   const addTransactionFromNotification = (input: { amount: number; merchant: string; paymentApp: string }) => {
-    // Auto-categorize based on merchant keywords
-    const merchant = input.merchant.toLowerCase();
-    let categoryId = categories[0]?.id || "uncategorized";
-
-    if (merchant.includes("zomato") || merchant.includes("swiggy") || merchant.includes("starbucks") || merchant.includes("restaurant") || merchant.includes("food")) {
-      categoryId = "food";
-    } else if (merchant.includes("amazon") || merchant.includes("flipkart") || merchant.includes("myntra") || merchant.includes("shopping")) {
-      categoryId = "shopping";
-    } else if (merchant.includes("uber") || merchant.includes("ola") || merchant.includes("petrol") || merchant.includes("fuel") || merchant.includes("travel")) {
-      categoryId = "travel";
-    } else if (merchant.includes("grocery") || merchant.includes("blinkit") || merchant.includes("zepto") || merchant.includes("bigbasket")) {
-      categoryId = "grocery";
-    } else if (merchant.includes("bill") || merchant.includes("recharge") || merchant.includes("electricity") || merchant.includes("airtel") || merchant.includes("jio")) {
-      categoryId = "bills";
+    const amount = Number(input.amount);
+    if (isNaN(amount) || amount <= 0) {
+      return;
     }
 
+    const merchant = input.merchant.trim() || "Payment";
+    const parsed = {
+      amount,
+      merchant,
+      paymentApp: input.paymentApp,
+      sourceType: getNotificationSourceType(input.paymentApp),
+      merchantConfidence: merchant === "Payment" || merchant === "Bank Debit" || merchant === "UPI Payment" ? "low" as const : "medium" as const,
+      confidence: 0.5,
+    };
+
+    if (isDuplicateParsedTransaction(transactionsRef.current, parsed)) {
+      return;
+    }
+
+    const categoryId = getAutoCategoryId(parsed.merchant);
+
     addTransaction({
-      amount: input.amount,
-      merchant: input.merchant,
+      amount: parsed.amount,
+      merchant: parsed.merchant,
       reason: "Auto-detected payment",
       categoryId,
-      paymentApp: input.paymentApp
+      paymentApp: parsed.paymentApp
     });
+
+    if (Platform.OS === 'android') {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
   };
 
   const simulateNotification = (text: string) => {
@@ -442,27 +797,34 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    setTransactions((current) =>
-      sortNewest(
-        current.map((transaction) =>
-          transaction.id === id
-            ? {
-                ...transaction,
-                amount,
-                merchant: input.merchant,
-                reason: input.reason,
-                categoryId: input.categoryId,
-                paymentApp: input.paymentApp,
-                timestamp: input.timestamp ?? transaction.timestamp
-              }
-            : transaction
-        )
-      )
-    );
+    const existing = transactionsRef.current.find((t) => t.id === id);
+    if (!existing) return;
+
+    let timestampStr = existing.timestamp;
+    if (input.timestamp) {
+      timestampStr = typeof input.timestamp === "string"
+        ? input.timestamp
+        : ((input.timestamp as any) instanceof Date ? (input.timestamp as Date).toISOString() : String(input.timestamp));
+    }
+
+    const updatedTx: Transaction = {
+      ...existing,
+      amount,
+      merchant: input.merchant,
+      reason: input.reason || existing.reason,
+      categoryId: input.categoryId,
+      paymentApp: input.paymentApp,
+      timestamp: timestampStr,
+      status: input.status || existing.status || "confirmed",
+      refundedAmount: typeof input.refundedAmount === "number" ? input.refundedAmount : existing.refundedAmount,
+      updatedAt: new Date().toISOString(),
+    };
+
+    transactionRepository.upsert(updatedTx);
   };
 
   const deleteTransaction = (id: string) => {
-    setTransactions((current) => current.filter((transaction) => transaction.id !== id));
+    transactionRepository.remove(id);
   };
 
   const addCategory = (input: AddCategoryInput) => {
@@ -476,8 +838,8 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
       {
         id: makeId("cat"),
         name,
-        emoji: input.emoji.trim() || "🏷️",
-        color: categoryColors[current.length % categoryColors.length],
+        emoji: migrateIcon(input.emoji.trim() || "pricetag"),
+        color: input.color || categoryColors[current.length % categoryColors.length],
         monthlyBudget: input.monthlyBudget
       }
     ]);
@@ -495,7 +857,8 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
           ? {
               ...category,
               name,
-              emoji: input.emoji.trim() || category.emoji,
+              emoji: migrateIcon(input.emoji.trim() || category.emoji),
+              color: input.color || category.color || categoryColors[0],
               monthlyBudget: input.monthlyBudget
             }
           : category
@@ -504,21 +867,57 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteCategory = (id: string) => {
-    const fallback = categories[0]?.id;
-    if (!fallback || fallback === id) {
-      return;
-    }
+    const fallback = categories.find((category) => category.id !== id)?.id || "uncategorized";
 
-    setCategories((current) => current.filter((category) => category.id !== id));
-    setTransactions((current) =>
-      current.map((transaction) =>
-        transaction.categoryId === id ? { ...transaction, categoryId: fallback } : transaction
-      )
-    );
+    const affected = transactionsRef.current.filter((t) => t.categoryId === id);
+    const performDelete = () => {
+      removeCategoryFromMemory(id).catch(() => undefined);
+      setCategories((current) => current.filter((category) => category.id !== id));
+      for (const tx of affected) {
+        transactionRepository.upsert({
+          ...tx,
+          categoryId: fallback,
+          status: tx.status || "confirmed",
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    };
+
+    if (affected.length > 0) {
+      Alert.alert(
+        "Delete Category",
+        `Deleting this category will reassign ${affected.length} expense${affected.length === 1 ? "" : "s"} to "Other". Continue?`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Delete", style: "destructive", onPress: performDelete },
+        ]
+      );
+    } else {
+      performDelete();
+    }
   };
 
   const updateSettings = (input: Partial<AppSettings>) => {
     setSettings((current) => ({ ...current, ...input }));
+  };
+
+  const toggleFavoriteIcon = (icon: string) => {
+    setSettings((current) => {
+      const favorites = Array.isArray(current.favoriteIcons) ? current.favoriteIcons : [];
+      const isFavorite = favorites.includes(icon);
+      const nextFavorites = isFavorite
+        ? favorites.filter((i) => i !== icon)
+        : [...favorites, icon];
+      return { ...current, favoriteIcons: nextFavorites };
+    });
+  };
+
+  const addRecentIcon = (icon: string) => {
+    setSettings((current) => {
+      const recents = Array.isArray(current.recentIcons) ? current.recentIcons : [];
+      const nextRecents = [icon, ...recents.filter((i) => i !== icon)].slice(0, 10);
+      return { ...current, recentIcons: nextRecents };
+    });
   };
 
   const lockApp = () => {
@@ -541,22 +940,27 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
 
   const clearAllData = () => {
     const nextCategories = defaultCategories.map((category) => ({ ...category }));
-    const nextTransactions: Transaction[] = [];
     setCategories(nextCategories);
-    setTransactions(nextTransactions);
     setSettings(defaultSettings);
+    setImportSessions([]);
     setLocked(false);
     setSelectedMonth(new Date());
     setResetVersion((current) => current + 1);
+
+    transactionRepository.getAll().then((txs) => {
+      for (const tx of txs) {
+        transactionRepository.remove(tx.id);
+      }
+    });
+
     AsyncStorage.removeItem(STORAGE_KEY)
       .then(() =>
         AsyncStorage.setItem(
           STORAGE_KEY,
           JSON.stringify({
             categories: nextCategories,
-            transactions: nextTransactions,
             settings: defaultSettings
-          } satisfies PersistedState)
+          })
         )
       )
       .catch(() => undefined);
@@ -576,17 +980,23 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
       recentTransactions,
       categoryBreakdown,
       weeklySpend,
+      todaySpent,
       totalSpent,
       topCategories,
       notifications,
       aiInsight,
+      importSessions,
       addTransaction,
+      importTransactions,
+      undoImportSession,
       updateTransaction,
       deleteTransaction,
       addCategory,
       updateCategory,
       deleteCategory,
       updateSettings,
+      toggleFavoriteIcon,
+      addRecentIcon,
       lockApp,
       unlockApp,
       nextMonth,
@@ -595,19 +1005,23 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
       getCategoryById,
       addTransactionFromNotification,
       simulateNotification,
-      clearNotifications
+      clearNotifications,
+      requestPermissions,
+      checkNotificationPermission
     }),
     [
       addTransactionFromNotification,
       aiInsight,
       categories,
       categoryBreakdown,
+      checkNotificationPermission,
       clearNotifications,
       loading,
       locked,
       monthTransactions,
       notifications,
       recentTransactions,
+      requestPermissions,
       resetVersion,
       selectedMonth,
       settings,
@@ -615,7 +1029,12 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
       topCategories,
       totalSpent,
       transactions,
-      weeklySpend
+      importSessions,
+      updateSettings,
+      toggleFavoriteIcon,
+      addRecentIcon,
+      weeklySpend,
+      todaySpent
     ]
   );
 

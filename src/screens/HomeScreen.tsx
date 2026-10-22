@@ -1,454 +1,505 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View, Linking } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import Animated, { FadeInDown, FadeInUp } from "react-native-reanimated";
+import { useNavigation } from "@react-navigation/native";
 
 import { SpendBarChart } from "@/components/charts/SpendBarChart";
 import { PaymentCaptureModal } from "@/components/modals/PaymentCaptureModal";
 import { AmountText } from "@/components/ui/AmountText";
-import { GradientCard } from "@/components/ui/GradientCard";
-import { Transaction, useMoneyStore } from "@/state/MoneyStore";
-import { parseNotification } from "@/utils/notificationParser";
-import { colors } from "@/theme/colors";
+import { NothingBackground } from "@/components/ui/NothingBackground";
+import { AnimatedScreen, StaggeredRow } from "@/components/ui/AnimatedScreen";
+import { CategoryRowProgressBar } from "@/components/ui/CategoryRowProgressBar";
+import { Transaction, useMoneyStore, CategoryBreakdown } from "@/state/MoneyStore";
+import { colors, withOpacity } from "@/theme/colors";
 import { radius, spacing } from "@/theme/spacing";
-import { fontFamily, fontSize } from "@/theme/typography";
+import { fontFamily } from "@/theme/typography";
+import { ReviewInboxScreen } from "./ReviewInboxScreen";
+import { AllTransactionsScreen } from "./AllTransactionsScreen";
+import { CategoryBreakdownGrid } from "@/components/home/CategoryBreakdownGrid";
+import { QuickAddWidget } from "@/components/widgets/QuickAddWidget";
+import { EditExpenseSheet } from "@/components/edit-expense/EditExpenseSheet";
 
 function TransactionRow({
   transaction,
-  onEdit,
-  onDelete
+  onPress,
+  onLongPress,
 }: {
   transaction: Transaction;
-  onEdit: (transaction: Transaction) => void;
-  onDelete: (transaction: Transaction) => void;
+  onPress: () => void;
+  onLongPress?: () => void;
 }) {
   const { getCategoryById } = useMoneyStore();
   const category = getCategoryById(transaction.categoryId);
-  const date = new Date(transaction.timestamp).toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short"
-  });
+  const date = new Date(transaction.timestamp);
+  const dayStr = date.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+  const timeStr = date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+  const netAmount = Math.max(0, transaction.amount - (transaction.refundedAmount || 0));
 
   return (
     <Pressable
-      accessibilityLabel={`Open ${transaction.merchant} transaction`}
-      accessibilityRole="button"
-      onLongPress={() => onDelete(transaction)}
-      onPress={() => onEdit(transaction)}
-      style={({ pressed }) => [styles.transactionRow, pressed && styles.pressed]}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={500}
+      android_ripple={{ color: 'rgba(26, 115, 232, 0.08)' }}
+      style={styles.transactionRow}
     >
-      <View style={styles.transactionIcon}>
-        <Text style={styles.transactionEmoji}>{category.emoji}</Text>
+      <View style={[styles.transactionIcon, { backgroundColor: withOpacity(category.color || colors.primary, 0.12) }]}>
+        <Ionicons name={category.emoji as any} size={20} color={category.color || colors.primary} />
       </View>
       <View style={styles.transactionBody}>
-        <Text style={styles.merchant}>{transaction.merchant}</Text>
-        <Text style={styles.reason}>{`${transaction.reason} · ${category.name} · ${date}`}</Text>
+        <Text style={styles.merchantLabel} numberOfLines={1}>{transaction.merchant}</Text>
+        <Text style={styles.timestampLabel}>
+          {`${category.name} • ${dayStr}, ${timeStr}`}
+          {transaction.refundedAmount && transaction.refundedAmount > 0
+            ? ` • Refunded ₹${transaction.refundedAmount.toLocaleString("en-IN")}`
+            : ""}
+        </Text>
       </View>
-      <AmountText amount={-transaction.amount} color={colors.textPrimary} showSign size="small" />
+      <AmountText
+        amount={-netAmount}
+        color={colors.textPrimary}
+        size="medium"
+      />
     </Pressable>
   );
 }
 
 export function HomeScreen() {
+  const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
   const {
-    loading,
     monthLabel,
     totalSpent,
-    topCategories,
-    weeklySpend,
-    monthTransactions,
-    recentTransactions,
-    categories,
-    notifications,
-    deleteTransaction,
-    updateTransaction,
-    resetVersion,
+    todaySpent,
     settings,
-    updateSettings,
-    clearNotifications,
-    transactions: allTransactions
+    transactions,
+    monthTransactions,
+    categoryBreakdown,
+    selectedMonth,
+    previousMonth,
+    nextMonth,
+    categories,
+    updateTransaction,
+    addTransaction,
+    deleteTransaction,
+    getCategoryById
   } = useMoneyStore();
 
-  const todaySpent = useMemo(() => {
-    const today = new Date().toISOString().split("T")[0];
-    return allTransactions
-      .filter((tx) => tx.timestamp.startsWith(today))
-      .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
-  }, [allTransactions]);
-  const [displayAmount, setDisplayAmount] = useState(0);
-  const [showNotifications, setShowNotifications] = useState(false);
+  const [selectedDayISO, setSelectedDayISO] = useState<string | null>(null);
   const [showAllTransactions, setShowAllTransactions] = useState(false);
-  const [query, setQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  const [showReviewInbox, setShowReviewInbox] = useState(false);
+  const [selectedFilterCategoryId, setSelectedFilterCategoryId] = useState<string | null>(null);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
-  const [magicInput, setMagicInput] = useState("");
-  const [showMagic, setShowMagic] = useState(false);
-  const [detectedMagic, setDetectedMagic] = useState<{ amount: number; merchant: string } | null>(null);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [weekOffset, setWeekOffset] = useState(0);
 
-  const handleMagicScan = (text: string) => {
-    setMagicInput(text);
-    const parsed = parseNotification(text, "Magic Scan");
-    if (parsed) {
-      setDetectedMagic({ amount: parsed.amount, merchant: parsed.merchant });
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } else {
-      setDetectedMagic(null);
-    }
-  };
-
-  const saveMagic = () => {
-    if (detectedMagic) {
-      addTransactionFromNotification({
-        amount: detectedMagic.amount,
-        merchant: detectedMagic.merchant,
-        paymentApp: "Magic Scan"
-      });
-      setShowMagic(false);
-      setMagicInput("");
-      setDetectedMagic(null);
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    }
-  };
-
-  const baseTransactions = showAllTransactions ? monthTransactions : recentTransactions;
-  const transactions = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-
-    return baseTransactions.filter((transaction) => {
-      const matchesCategory = !categoryFilter || transaction.categoryId === categoryFilter;
-      const searchable = `${transaction.merchant} ${transaction.reason} ${transaction.paymentApp}`.toLowerCase();
-      const matchesQuery = normalizedQuery.length === 0 || searchable.includes(normalizedQuery);
-
-      return matchesCategory && matchesQuery;
-    });
-  }, [baseTransactions, categoryFilter, query]);
+  const pendingReviewItems = useMemo(
+    () => transactions.filter((t) => t.status === "needs_review"),
+    [transactions]
+  );
+  const pendingReviewAmount = useMemo(
+    () => pendingReviewItems.reduce((sum, t) => sum + (Number(t.amount) || 0), 0),
+    [pendingReviewItems]
+  );
 
   useEffect(() => {
-    const startedAt = Date.now();
-    const duration = 800;
-    let frame = 0;
-
-    const tick = () => {
-      const progress = Math.min((Date.now() - startedAt) / duration, 1);
-      setDisplayAmount(totalSpent * progress);
-
-      if (progress < 1) {
-        frame = requestAnimationFrame(tick);
+    const handleUrl = (url: string | null) => {
+      if (!url) return;
+      if (url.includes("pico://add") || url.includes("add")) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setShowAddModal(true);
       }
     };
 
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [totalSpent]);
+    Linking.getInitialURL().then(handleUrl).catch(() => undefined);
+    const sub = Linking.addEventListener("url", (event) => handleUrl(event.url));
+    return () => sub.remove();
+  }, []);
 
-  useEffect(() => {
-    setQuery("");
-    setCategoryFilter(null);
-    setShowAllTransactions(false);
-  }, [resetVersion]);
+  const dashboardTodaySpend = useMemo(() => {
+    const now = new Date();
+    const isViewingCurrentMonth = selectedMonth.getMonth() === now.getMonth() &&
+                                 selectedMonth.getFullYear() === now.getFullYear();
 
-  const confirmDelete = (transaction: Transaction) => {
-    Alert.alert("Delete transaction?", transaction.merchant, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: () => deleteTransaction(transaction.id) }
-    ]);
+    return isViewingCurrentMonth ? todaySpent : 0;
+  }, [selectedMonth, todaySpent]);
+
+  const lastMonthSpend = useMemo(() => {
+    const prev = new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() - 1, 1);
+    const prevYear = prev.getFullYear();
+    const prevMonth = prev.getMonth();
+
+    return transactions
+        .filter(t => {
+            const d = new Date(t.timestamp);
+            return d.getFullYear() === prevYear && d.getMonth() === prevMonth;
+        })
+        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  }, [transactions, selectedMonth]);
+
+  const diffPercent = lastMonthSpend > 0
+    ? Math.round(((totalSpent - lastMonthSpend) / lastMonthSpend) * 100)
+    : 0;
+
+  const chartData = useMemo(() => {
+    const labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+    const now = new Date();
+    now.setHours(0,0,0,0);
+    const dayOfWeek = now.getDay();
+    const diffToMonday = now.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
+
+    const targetMonday = new Date(now);
+    targetMonday.setDate(diffToMonday + (weekOffset * 7));
+    targetMonday.setHours(0,0,0,0);
+
+    return labels.map((label, index) => {
+      const targetDay = new Date(targetMonday);
+      targetDay.setDate(targetMonday.getDate() + index);
+
+      const targetYear = targetDay.getFullYear();
+      const targetMonth = targetDay.getMonth();
+      const targetDate = targetDay.getDate();
+
+      const dayTxs = transactions.filter((t) => {
+        const d = new Date(t.timestamp);
+        return (
+          d.getFullYear() === targetYear &&
+          d.getMonth() === targetMonth &&
+          d.getDate() === targetDate
+        );
+      });
+
+      const amount = dayTxs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+      const fullDate = targetDay.toISOString().split('T')[0];
+
+      const categorySums: Record<string, number> = {};
+      dayTxs.forEach((t) => {
+        const catId = t.categoryId || "uncategorized";
+        categorySums[catId] = (categorySums[catId] || 0) + (Number(t.amount) || 0);
+      });
+
+      let dominantCategoryId: string | null = null;
+      let maxCatSum = 0;
+      Object.entries(categorySums).forEach(([catId, sum]) => {
+        if (sum > maxCatSum) {
+          maxCatSum = sum;
+          dominantCategoryId = catId;
+        }
+      });
+
+      const dominantCat = dominantCategoryId ? getCategoryById(dominantCategoryId) : null;
+      const dominantColor = dominantCat ? dominantCat.color : colors.primary;
+      const dominantIcon = dominantCat ? dominantCat.emoji : undefined;
+
+      return {
+        day: label,
+        fullDate,
+        amount,
+        transactions: dayTxs.length,
+        percentageOfLimit: Math.round((amount / settings.dailyLimit) * 100),
+        dominantColor,
+        dominantIcon
+      };
+    });
+  }, [transactions, weekOffset, settings.dailyLimit, getCategoryById]);
+
+  const filteredRecentTransactions = useMemo(() => {
+    // Only show confirmed transactions
+    let list = transactions.filter(t => !t.status || t.status === "confirmed");
+
+    if (selectedDayISO) {
+        list = list.filter(t => t.timestamp.startsWith(selectedDayISO));
+    } else if (!selectedFilterCategoryId) {
+        // Default to selected month when no category filter is selected
+        const year = selectedMonth.getFullYear();
+        const month = selectedMonth.getMonth();
+        list = list.filter(t => {
+            const d = new Date(t.timestamp);
+            return d.getFullYear() === year && d.getMonth() === month;
+        });
+    }
+
+    if (selectedFilterCategoryId) {
+        list = list.filter(t => t.categoryId === selectedFilterCategoryId);
+    }
+
+    const sorted = [...list].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+    return selectedFilterCategoryId ? sorted : sorted.slice(0, 15);
+  }, [selectedDayISO, transactions, selectedMonth, selectedFilterCategoryId]);
+
+  const handleEditSave = (input: any) => {
+    if (editingTransaction) {
+      updateTransaction(editingTransaction.id, {
+        ...input,
+        timestamp: input.timestamp || editingTransaction.timestamp,
+      });
+    } else {
+      addTransaction(input);
+    }
+    setEditingTransaction(null);
   };
 
+  const confirmDelete = (id: string) => {
+    Alert.alert(
+        "Delete Entry",
+        "Are you sure you want to remove this transaction?",
+        [
+            { text: "Cancel", style: "cancel" },
+            {
+                text: "Delete",
+                style: "destructive",
+                onPress: () => {
+                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                    deleteTransaction(id);
+                }
+            }
+        ]
+    );
+  };
+
+  if (showAllTransactions) {
+    return <AllTransactionsScreen onBack={() => setShowAllTransactions(false)} />;
+  }
+
+  if (showReviewInbox) {
+    return <ReviewInboxScreen onBack={() => setShowReviewInbox(false)} />;
+  }
+
+  const topPadding = Math.max(insets.top, 24) + 12;
+
+  const effectiveBudget = settings.monthlyBudget > 0
+    ? settings.monthlyBudget
+    : categories.reduce((sum, c) => sum + (c.monthlyBudget || 0), 0);
+
+  const homeBudgetRatio = effectiveBudget > 0 ? totalSpent / effectiveBudget : 0;
+
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <View style={styles.header}>
-        <Text style={styles.greeting}>Hey Haneef 👋</Text>
-        <View style={styles.headerActions}>
-          <Pressable
-            accessibilityLabel="Magic scan"
-            accessibilityRole="button"
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              setShowMagic((prev) => !prev);
-            }}
-            style={({ pressed }) => [
-              styles.iconButton,
-              showMagic && styles.iconButtonActive,
-              pressed && styles.pressed
-            ]}
-          >
-            <Ionicons
-              color={showMagic ? colors.white : colors.textPrimary}
-              name="wand-outline"
-              size={21}
-            />
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Toggle privacy mode"
-            accessibilityRole="button"
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              updateSettings({ privacyMode: !settings.privacyMode });
-            }}
-            style={({ pressed }) => [
-              styles.iconButton,
-              settings.privacyMode && styles.iconButtonActive,
-              pressed && styles.pressed
-            ]}
-          >
-            <Ionicons
-              color={settings.privacyMode ? colors.white : colors.textPrimary}
-              name={settings.privacyMode ? "eye-off" : "eye"}
-              size={21}
-            />
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Open notifications"
-            accessibilityRole="button"
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              setShowNotifications((current) => !current);
-            }}
-            style={({ pressed }) => [
-              styles.iconButton,
-              showNotifications && styles.iconButtonActive,
-              pressed && styles.pressed
-            ]}
-          >
-            <Ionicons
-              color={showNotifications ? colors.white : colors.textPrimary}
-              name={showNotifications ? "notifications" : "notifications-outline"}
-              size={21}
-            />
-            {notifications.length > 0 ? (
-              <View style={styles.notificationBadge} />
-            ) : null}
-          </Pressable>
-        </View>
-      </View>
-
-      {showNotifications ? (
-        <Animated.View entering={FadeInUp.duration(300)} style={styles.notifications}>
-          <View style={styles.notificationsHeader}>
-            <Text style={styles.notificationsTitle}>Alerts</Text>
-            {notifications.length > 0 && (
-              <Pressable onPress={() => {
-                clearNotifications();
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-              }}>
-                <Text style={styles.clearAll}>Clear All</Text>
-              </Pressable>
-            )}
-          </View>
-          {notifications.length === 0 ? (
-            <Text style={styles.notificationText}>No budget alerts right now.</Text>
-          ) : (
-            notifications.map((notification, index) => (
-              <View key={notification} style={styles.notificationRow}>
-                <View style={styles.redDot} />
-                <Text style={styles.notificationText}>{notification}</Text>
+    <View style={styles.screen}>
+      <NothingBackground tabName="Home" budgetRatio={homeBudgetRatio} />
+      <AnimatedScreen>
+        <ScrollView
+          contentContainerStyle={[styles.content, { paddingTop: topPadding }]}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={styles.greetingGroup}>
+              <View style={styles.avatarCircle}>
+                <Text style={styles.avatarText}>{(settings.userName || "U")[0].toUpperCase()}</Text>
               </View>
-            ))
-          )}
-        </Animated.View>
-      ) : null}
+              <Text style={styles.title}>Hey {settings.userName || "User"}</Text>
+            </View>
+            <View style={styles.monthToggle}>
+               <Pressable onPress={previousMonth} style={styles.navBtn}>
+                  <Ionicons name="chevron-back" size={16} color={colors.textPrimary} />
+               </Pressable>
+               <Text style={styles.monthLabelText}>{monthLabel.split(" ")[0].slice(0, 3)}</Text>
+               <Pressable onPress={nextMonth} style={styles.navBtn}>
+                  <Ionicons name="chevron-forward" size={16} color={colors.textPrimary} />
+               </Pressable>
+            </View>
+          </View>
 
-      {showMagic && (
-        <Animated.View entering={FadeInUp.duration(400)} style={styles.magicCard}>
-          <View style={styles.magicHeader}>
-            <Text style={styles.magicTitle}>Magic Scan 🪄</Text>
-            <Pressable onPress={() => setShowMagic(false)}>
-              <Ionicons name="close" size={20} color={colors.textSecondary} />
+          {/* Needs Review Compact Banner */}
+          {pendingReviewItems.length > 0 && (
+            <Pressable onPress={() => setShowReviewInbox(true)} style={styles.reviewBanner}>
+              <View style={styles.reviewBannerLeft}>
+                <Ionicons name="notifications" size={18} color={colors.primary} />
+                <Text style={styles.reviewBannerText}>
+                  {pendingReviewItems.length} {pendingReviewItems.length === 1 ? "item" : "items"} to review
+                </Text>
+              </View>
+              <AmountText amount={pendingReviewAmount} size="small" color={colors.primary} />
             </Pressable>
+          )}
+
+          {/* Hero Spending Card */}
+          <View style={styles.heroCard}>
+            <View style={styles.heroHeader}>
+                <Text style={styles.heroLabel}>Total spending</Text>
+                {lastMonthSpend > 0 ? (
+                  <View style={[styles.trendBadge, { backgroundColor: diffPercent <= 0 ? withOpacity(colors.positive, 0.1) : withOpacity(colors.negative, 0.1) }]}>
+                      <Ionicons
+                          name={diffPercent <= 0 ? "trending-down" : "trending-up"}
+                          size={12}
+                          color={diffPercent <= 0 ? colors.positive : colors.negative}
+                      />
+                      <Text style={[styles.trendText, { color: diffPercent <= 0 ? colors.positive : colors.negative }]}>
+                          {Math.abs(diffPercent)}%
+                      </Text>
+                  </View>
+                ) : totalSpent > 0 ? (
+                  <View style={[styles.trendBadge, { backgroundColor: colors.primaryContainer }]}>
+                      <Text style={[styles.trendText, { color: colors.primary }]}>
+                          New
+                      </Text>
+                  </View>
+                ) : null}
+            </View>
+            <AmountText amount={totalSpent} size="display" color={colors.textPrimary} />
+            <Text style={styles.heroFooter}>
+              {totalSpent === 0 && monthTransactions.length === 0
+                ? `No spends logged for ${monthLabel}`
+                : lastMonthSpend === 0
+                ? `${monthLabel} • initial cycle`
+                : `${monthLabel} • vs last month`}
+            </Text>
           </View>
-          <TextInput
-            multiline
-            placeholder="Paste Bank SMS or Payment text here..."
-            placeholderTextColor={colors.textDisabled}
-            style={styles.magicInput}
-            onChangeText={handleMagicScan}
-            value={magicInput}
-          />
-          {detectedMagic && (
-            <Animated.View entering={FadeInDown} style={styles.detectedContainer}>
-              <View style={styles.detectedInfo}>
-                <View style={styles.redDot} />
-                <Text style={styles.detectedText}>
-                  Detected ₹{detectedMagic.amount} for {detectedMagic.merchant}
-                </Text>
-              </View>
-              <Pressable style={styles.magicSaveButton} onPress={saveMagic}>
-                <Text style={styles.magicSaveText}>Confirm & Save</Text>
+
+          {/* Stat Cards */}
+          <View style={styles.statsRow}>
+            <View style={styles.statCard}>
+              <Text style={styles.statTitle}>Today's spend</Text>
+              <AmountText amount={dashboardTodaySpend} size="large" />
+              <Text style={styles.statSub}>Current cycle</Text>
+            </View>
+            <View style={styles.statCard}>
+              <Text style={styles.statTitle}>Daily budget</Text>
+              <AmountText amount={settings.dailyLimit} size="large" color={colors.textSecondary} />
+              <Text style={styles.statSub}>Target limit</Text>
+            </View>
+          </View>
+
+          {/* Weekly Bar Chart */}
+          <View>
+             <View style={styles.chartNav}>
+                <View style={styles.weekNav}>
+                  <Pressable onPress={() => setWeekOffset(prev => prev - 1)} style={styles.weekBtn}>
+                     <Ionicons name="chevron-back" size={16} color={colors.textPrimary} />
+                  </Pressable>
+                  <Pressable
+                      onPress={() => setWeekOffset(0)}
+                      style={[styles.weekBtn, weekOffset === 0 && styles.weekBtnDisabled]}
+                      disabled={weekOffset === 0}
+                  >
+                     <Text style={styles.weekBtnText}>{weekOffset === 0 ? 'This week' : 'Reset'}</Text>
+                  </Pressable>
+                  <Pressable onPress={() => setWeekOffset(prev => prev + 1)} style={styles.weekBtn}>
+                     <Ionicons name="chevron-forward" size={16} color={colors.textPrimary} />
+                  </Pressable>
+                </View>
+             </View>
+             <SpendBarChart
+              data={chartData}
+              dailyLimit={settings.dailyLimit}
+              onBarSelect={setSelectedDayISO}
+             />
+          </View>
+
+          {/* Category Overview */}
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Category breakdown</Text>
+              <Pressable onPress={() => navigation.navigate("Explore")}>
+                <Text style={styles.clearBtn}>See all</Text>
               </Pressable>
-            </Animated.View>
-          )}
-        </Animated.View>
-      )}
-
-      <Animated.View entering={FadeInDown.delay(100).duration(420)}>
-        <GradientCard style={styles.balanceCard}>
-          <View style={styles.balanceHeader}>
-            <View>
-              <Text style={styles.balanceLabel}>Total Spent</Text>
-              <AmountText amount={displayAmount} size="display" />
             </View>
-            {settings.monthlySalary > 0 && (
-              <View style={styles.savingsBadge}>
-                <Text style={styles.savingsLabel}>
-                  {Math.max(0, Math.round(((settings.monthlySalary - totalSpent) / settings.monthlySalary) * 100))}% saved
-                </Text>
-              </View>
-            )}
+            <CategoryBreakdownGrid
+              categoryBreakdown={categoryBreakdown}
+              selectedCategoryId={selectedFilterCategoryId}
+              onSelectCategory={(id) => {
+                setSelectedFilterCategoryId(id === selectedFilterCategoryId ? null : id);
+              }}
+            />
           </View>
 
-          {settings.monthlySalary > 0 && (
-            <View style={styles.homeSalaryContainer}>
-              <View style={styles.homeSalaryProgressTrack}>
-                <View
-                  style={[
-                    styles.homeSalaryProgressFill,
-                    {
-                      width: `${Math.min(100, (totalSpent / settings.monthlySalary) * 100)}%`,
-                      backgroundColor: (totalSpent / settings.monthlySalary) > 0.9 ? colors.danger : colors.white
-                    }
-                  ]}
-                />
-              </View>
-              <View style={styles.homeSalaryFooter}>
-                <Text style={styles.balanceSubtext}>{monthLabel}</Text>
-                <Text style={styles.balanceSubtext}>Budget: ₹{settings.monthlySalary.toLocaleString("en-IN")}</Text>
-              </View>
-            </View>
-          )}
-          {!settings.monthlySalary && <Text style={styles.balanceSubtext}>{monthLabel}</Text>}
-        </GradientCard>
-      </Animated.View>
-
-      <View style={styles.statsRow}>
-        {settings.dailyLimit > 0 && (
-          <Animated.View entering={FadeInDown.delay(200).duration(420)} style={styles.statCard}>
-            <View style={styles.statHeader}>
-              <Text style={styles.statEmoji}>📅</Text>
-              <View style={styles.redDot} />
-            </View>
-            <Text style={styles.statName}>Today</Text>
-            <AmountText amount={todaySpent} size="medium" />
-            <View style={styles.miniProgress}>
-              <View
-                style={[
-                  styles.miniProgressFill,
-                  {
-                    width: `${Math.min(100, (todaySpent / settings.dailyLimit) * 100)}%`,
-                    backgroundColor: todaySpent > settings.dailyLimit ? colors.danger : colors.ink
-                  }
-                ]}
-              />
-            </View>
-          </Animated.View>
-        )}
-        {topCategories.length === 0 ? (
-          <View style={styles.emptyStats}>
-            <Text style={styles.emptyText}>{loading ? "Loading spend..." : "Add a transaction to see top categories."}</Text>
-          </View>
-        ) : (
-          topCategories.slice(0, settings.dailyLimit > 0 ? 1 : 2).map((item, index) => (
-            <Animated.View
-              entering={FadeInDown.delay(200 + (index + 1) * 100).duration(420)}
-              key={item.id}
-              style={styles.statCard}
-            >
-              <Text style={styles.statEmoji}>{item.emoji}</Text>
-              <Text style={styles.statName}>{item.name}</Text>
-              <AmountText amount={item.amount} size="medium" />
-            </Animated.View>
-          ))
-        )}
-      </View>
-
-      <Animated.View entering={FadeInDown.delay(400).duration(420)} style={styles.section}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>This Week</Text>
-          <Pressable
-            accessibilityLabel="Toggle all transactions"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={() => setShowAllTransactions((current) => !current)}
-          >
-            <Text style={styles.link}>{showAllTransactions ? "Recent" : "See all"}</Text>
-          </Pressable>
-        </View>
-        <SpendBarChart data={weeklySpend} loading={loading} />
-      </Animated.View>
-
-      <Animated.View entering={FadeInDown.delay(500).duration(420)} style={styles.section}>
-        <Text style={styles.sectionTitle}>{showAllTransactions ? "All This Month" : "Recent"}</Text>
-        <TextInput
-          accessibilityLabel="Search transactions"
-          onChangeText={setQuery}
-          placeholder="Search merchant, reason, app"
-          placeholderTextColor={colors.textDisabled}
-          style={styles.searchInput}
-          value={query}
-        />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-          <Pressable
-            accessibilityLabel="Show all categories"
-            accessibilityRole="button"
-            onPress={() => setCategoryFilter(null)}
-            style={[styles.filterChip, !categoryFilter && styles.filterChipActive]}
-          >
-            <Text style={[styles.filterText, !categoryFilter && styles.filterTextActive]}>All</Text>
-          </Pressable>
-          {categories.map((category) => (
-            <Pressable
-              accessibilityLabel={`Filter ${category.name}`}
-              accessibilityRole="button"
-              key={category.id}
-              onPress={() => setCategoryFilter(category.id)}
-              style={[styles.filterChip, categoryFilter === category.id && styles.filterChipActive]}
-            >
-              <Text style={[styles.filterText, categoryFilter === category.id && styles.filterTextActive]}>
-                {category.emoji} {category.name}
+          {/* Recent Activity */}
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>
+                  {selectedDayISO && !isNaN(new Date(selectedDayISO).getTime())
+                      ? `${new Date(selectedDayISO).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`
+                      : 'Recent activity'}
               </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-        <View style={styles.transactionList}>
-          {transactions.length === 0 ? (
-            <Text style={styles.emptyText}>No matching transactions.</Text>
-          ) : (
-            transactions.map((item, index) => (
-              <View key={item.id}>
-                <TransactionRow onDelete={confirmDelete} onEdit={setEditingTransaction} transaction={item} />
-                {index < transactions.length - 1 ? <View style={styles.divider} /> : null}
-              </View>
-            ))
-          )}
-        </View>
-      </Animated.View>
+              {selectedDayISO || selectedFilterCategoryId ? (
+                  <Pressable onPress={() => { setSelectedDayISO(null); setSelectedFilterCategoryId(null); }}>
+                      <Text style={styles.clearBtn}>Clear filter</Text>
+                  </Pressable>
+              ) : (
+                  <Pressable onPress={() => setShowAllTransactions(true)}>
+                      <Text style={styles.clearBtn}>See all</Text>
+                  </Pressable>
+              )}
+            </View>
 
-      <PaymentCaptureModal
-        onClose={() => setEditingTransaction(null)}
-        onSave={(payload) => {
-          if (editingTransaction) {
-            updateTransaction(editingTransaction.id, {
-              ...payload,
-              timestamp: editingTransaction.timestamp
-            });
-          }
-        }}
-        transaction={
-          editingTransaction
-            ? {
-                id: editingTransaction.id,
-                amount: editingTransaction.amount,
-                merchant: editingTransaction.merchant,
-                paymentApp: editingTransaction.paymentApp,
-                timestamp: new Date(editingTransaction.timestamp),
-                reason: editingTransaction.reason,
-                categoryId: editingTransaction.categoryId
-              }
-            : undefined
-        }
-        visible={Boolean(editingTransaction)}
-      />
-    </ScrollView>
+            {/* Filter Chips */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterScroll}
+            >
+              <Pressable
+                  onPress={() => setSelectedFilterCategoryId(null)}
+                  style={[styles.filterChip, !selectedFilterCategoryId && styles.filterChipActive]}
+              >
+                  <Text style={[styles.filterChipText, !selectedFilterCategoryId && styles.filterChipTextActive]}>All</Text>
+              </Pressable>
+              {categories.map(cat => (
+                  <Pressable
+                      key={cat.id}
+                      onPress={() => setSelectedFilterCategoryId(cat.id === selectedFilterCategoryId ? null : cat.id)}
+                      style={[
+                        styles.filterChip,
+                        selectedFilterCategoryId === cat.id && {
+                          backgroundColor: colors.primaryContainer,
+                          borderColor: colors.primary
+                        }
+                      ]}
+                  >
+                      <Ionicons
+                          name={cat.emoji as any}
+                          size={14}
+                          color={selectedFilterCategoryId === cat.id ? colors.primary : colors.textSecondary}
+                      />
+                      <Text style={[styles.filterChipText, selectedFilterCategoryId === cat.id && { color: colors.primary }]}>{cat.name}</Text>
+                  </Pressable>
+              ))}
+            </ScrollView>
+
+            {/* Staggered Transaction List */}
+            <View style={styles.listCard}>
+              {filteredRecentTransactions.length === 0 ? (
+                <View style={styles.emptyState}>
+                  <Ionicons name="checkmark-circle-outline" size={32} color={colors.textDisabled} />
+                  <Text style={styles.emptyText}>You're all caught up</Text>
+                </View>
+              ) : (
+                filteredRecentTransactions.map((item, index) => (
+                  <StaggeredRow key={item.id} index={index}>
+                    <TransactionRow
+                      transaction={item}
+                      onPress={() => setEditingTransaction(item)}
+                      onLongPress={() => confirmDelete(item.id)}
+                    />
+                    {index < filteredRecentTransactions.length - 1 && <View style={styles.separator} />}
+                  </StaggeredRow>
+                ))
+              )}
+            </View>
+          </View>
+
+          {/* Add Expense Modal */}
+          <PaymentCaptureModal
+            visible={showAddModal}
+            onClose={() => setShowAddModal(false)}
+            onSave={(payload) => {
+              addTransaction(payload);
+              setShowAddModal(false);
+            }}
+          />
+
+          {/* Edit Expense Sheet */}
+          <EditExpenseSheet
+            visible={!!editingTransaction}
+            transaction={editingTransaction}
+            onClose={() => setEditingTransaction(null)}
+          />
+        </ScrollView>
+      </AnimatedScreen>
+    </View>
   );
 }
 
@@ -458,361 +509,284 @@ const styles = StyleSheet.create({
     flex: 1
   },
   content: {
-    gap: spacing.xl,
-    padding: spacing.xl,
-    paddingBottom: 120
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md, // Added space above the top of the page
+    paddingBottom: 88,
+    gap: spacing.lg,
+  },
+  widgetsContainer: {
+    gap: spacing.md,
   },
   header: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingTop: spacing.lg
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: spacing.xs,
+    paddingHorizontal: spacing.xs
   },
-  headerActions: {
-    flexDirection: "row",
-    gap: spacing.xs
-  },
-  greeting: {
-    color: colors.textPrimary,
-    fontFamily: fontFamily.display,
-    fontSize: fontSize.xl,
-    letterSpacing: 0
-  },
-  iconButton: {
-    alignItems: "center",
-    backgroundColor: colors.bgSurface,
-    borderColor: colors.borderSubtle,
-    borderRadius: radius.full,
-    borderWidth: 1,
-    height: 48,
-    justifyContent: "center",
-    shadowColor: colors.glassShadow,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.1,
-    shadowRadius: 18,
-    width: 48
-  },
-  iconButtonActive: {
-    backgroundColor: colors.ink,
-    borderColor: colors.ink
-  },
-  notificationBadge: {
-    backgroundColor: "#FF0000",
-    borderRadius: 3,
-    height: 6,
-    position: "absolute",
-    right: 12,
-    top: 12,
-    width: 6
-  },
-  notifications: {
-    backgroundColor: colors.bgSurface,
-    borderColor: colors.borderSubtle,
-    borderRadius: radius.lg,
-    borderWidth: 1,
+  greetingGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: spacing.sm,
-    padding: spacing.md
   },
-  notificationsHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 4
+  avatarCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.full,
+    backgroundColor: colors.primaryContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  notificationsTitle: {
-    color: colors.textPrimary,
+  avatarText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 16,
+    color: colors.primary,
+  },
+  title: {
     fontFamily: fontFamily.display,
-    fontSize: fontSize.sm,
-    textTransform: "uppercase"
-  },
-  clearAll: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.xs
-  },
-  notificationText: {
+    fontSize: 20,
+    fontWeight: '500',
     color: colors.textPrimary,
-    flex: 1,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.body,
-    letterSpacing: 0,
-    lineHeight: 20
   },
-  notificationRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.sm
-  },
-  redDot: {
-    backgroundColor: "#FF0000",
-    borderRadius: 2,
-    height: 4,
-    width: 4
-  },
-  magicCard: {
+  monthToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: colors.bgSurface,
-    borderColor: colors.ink,
-    borderWidth: 1.5,
-    borderRadius: radius.lg,
-    padding: spacing.md,
-    gap: spacing.sm,
-    marginBottom: spacing.xs
-  },
-  magicHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center"
-  },
-  magicTitle: {
-    fontFamily: fontFamily.display,
-    fontSize: fontSize.sm,
-    textTransform: "uppercase"
-  },
-  magicInput: {
-    backgroundColor: colors.bgElevated,
-    borderRadius: radius.md,
-    padding: spacing.sm,
-    minHeight: 80,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.body,
-    color: colors.textPrimary,
-    textAlignVertical: "top"
-  },
-  detectedContainer: {
-    backgroundColor: colors.bgBase,
-    padding: spacing.sm,
-    borderRadius: radius.md,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
-    gap: spacing.sm
+    gap: 4
   },
-  detectedInfo: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs
+  monthLabelText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
+    color: colors.textPrimary,
+    minWidth: 32,
+    textAlign: 'center'
   },
-  detectedText: {
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.sm,
-    color: colors.textPrimary
-  },
-  magicSaveButton: {
-    backgroundColor: colors.ink,
-    padding: spacing.sm,
+  navBtn: {
+    width: 28,
+    height: 28,
     borderRadius: radius.full,
-    alignItems: "center"
+    alignItems: 'center',
+    justifyContent: 'center'
   },
-  magicSaveText: {
-    color: colors.white,
-    fontFamily: fontFamily.monoBold,
-    fontSize: fontSize.xs,
-    textTransform: "uppercase"
+  reviewBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.primaryContainer,
+    borderRadius: radius.card,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    marginBottom: 4,
   },
-  balanceCard: {
-    minHeight: 160
+  reviewBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
-  balanceHeader: {
-    alignItems: "flex-start",
-    flexDirection: "row",
-    justifyContent: "space-between"
+  reviewBannerText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+    color: colors.primary,
   },
-  savingsBadge: {
-    backgroundColor: "rgba(255, 255, 255, 0.2)",
-    borderRadius: radius.full,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xxs
-  },
-  savingsLabel: {
-    color: colors.white,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.caption
-  },
-  homeSalaryContainer: {
+
+  heroCard: {
+    padding: spacing.xl,
+    backgroundColor: colors.bgSurface,
+    borderRadius: radius["2xl"],
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
     gap: spacing.xs,
-    marginTop: spacing.md
   },
-  homeSalaryProgressTrack: {
-    backgroundColor: "rgba(255, 255, 255, 0.2)",
-    borderRadius: radius.full,
-    height: 6,
-    overflow: "hidden"
+  heroHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center'
   },
-  homeSalaryProgressFill: {
-    borderRadius: radius.full,
-    height: "100%"
-  },
-  homeSalaryFooter: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between"
-  },
-  balanceLabel: {
+  heroLabel: {
+    fontFamily: fontFamily.body,
+    fontSize: 14,
     color: colors.textSecondary,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.sm,
-    letterSpacing: 0,
-    marginBottom: spacing.xs
   },
-  balanceSubtext: {
-    color: "rgba(255, 255, 255, 0.72)",
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.xs,
-    letterSpacing: 0
+  trendBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.pill
   },
+  trendText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12
+  },
+  heroFooter: {
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 4
+  },
+
   statsRow: {
-    flexDirection: "row",
+    flexDirection: 'row',
     gap: spacing.md
   },
   statCard: {
-    backgroundColor: colors.bgElevated,
-    borderColor: colors.borderSubtle,
-    borderRadius: radius.lg,
+    flex: 1,
+    backgroundColor: colors.bgSurface,
+    borderRadius: radius["2xl"],
+    padding: spacing.lg,
     borderWidth: 1,
-    flex: 1,
-    gap: spacing.xs,
-    minHeight: 128,
-    padding: spacing.md
+    borderColor: colors.borderSubtle,
+    gap: 2
   },
-  emptyStats: {
-    backgroundColor: colors.bgElevated,
-    borderRadius: radius.lg,
-    flex: 1,
-    padding: spacing.lg
-  },
-  statEmoji: {
-    fontSize: 24
-  },
-  statHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between"
-  },
-  statName: {
-    color: colors.textSecondary,
+  statTitle: {
     fontFamily: fontFamily.body,
-    fontSize: fontSize.sm,
-    letterSpacing: 0
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginBottom: 2
   },
-  miniProgress: {
-    backgroundColor: colors.bgElevated,
-    borderRadius: radius.full,
-    height: 4,
-    marginTop: spacing.xxs,
-    overflow: "hidden",
-    width: "100%"
+  statSub: {
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 2
   },
-  miniProgressFill: {
-    borderRadius: radius.full,
-    height: "100%"
-  },
+
   section: {
-    gap: spacing.md
+    gap: spacing.md,
+    marginTop: spacing.xs
   },
   sectionHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between"
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: spacing.xs
   },
   sectionTitle: {
-    color: colors.textPrimary,
     fontFamily: fontFamily.display,
-    fontSize: fontSize.lg,
-    letterSpacing: 0
-  },
-  link: {
+    fontSize: 20,
+    fontWeight: '500',
     color: colors.textPrimary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.body,
-    letterSpacing: 0
   },
-  transactionList: {
-    backgroundColor: colors.bgSurface,
-    borderRadius: radius.lg,
-    overflow: "hidden"
+  clearBtn: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+    color: colors.primary,
   },
-  searchInput: {
+
+  listCard: {
     backgroundColor: colors.bgSurface,
-    borderColor: colors.borderSubtle,
-    borderRadius: radius.md,
+    borderRadius: radius["2xl"],
     borderWidth: 1,
-    color: colors.textPrimary,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.body,
-    letterSpacing: 0,
-    minHeight: 44,
-    paddingHorizontal: spacing.md
-  },
-  filterRow: {
-    gap: spacing.xs,
-    paddingRight: spacing.xl
-  },
-  filterChip: {
-    backgroundColor: colors.bgSurface,
     borderColor: colors.borderSubtle,
-    borderRadius: radius.full,
-    borderWidth: 1,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs
-  },
-  filterChipActive: {
-    backgroundColor: colors.ink,
-    borderColor: colors.ink
-  },
-  filterText: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.xs,
-    letterSpacing: 0
-  },
-  filterTextActive: {
-    color: colors.white
+    overflow: 'hidden'
   },
   transactionRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.md,
-    padding: spacing.md
-  },
-  pressed: {
-    opacity: 0.76
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 72,
+    paddingHorizontal: spacing.lg,
+    gap: spacing.md
   },
   transactionIcon: {
-    alignItems: "center",
-    backgroundColor: colors.bgElevated,
+    width: 40,
+    height: 40,
     borderRadius: radius.full,
-    height: 44,
-    justifyContent: "center",
-    width: 44
-  },
-  transactionEmoji: {
-    fontSize: 22
+    alignItems: 'center',
+    justifyContent: 'center'
   },
   transactionBody: {
     flex: 1,
-    gap: spacing.xxs
+    gap: 2
   },
-  merchant: {
+  merchantLabel: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 15,
     color: colors.textPrimary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.body,
-    letterSpacing: 0
+    flexShrink: 1
   },
-  reason: {
-    color: colors.textSecondary,
+  timestampLabel: {
     fontFamily: fontFamily.body,
-    fontSize: fontSize.xs,
-    letterSpacing: 0
+    fontSize: 14,
+    color: colors.textSecondary,
   },
-  divider: {
-    backgroundColor: colors.borderSubtle,
+  separator: {
     height: 1,
-    marginLeft: 72
+    backgroundColor: colors.borderSubtle,
+    marginHorizontal: spacing.lg
+  },
+  emptyState: {
+    padding: spacing["3xl"],
+    alignItems: 'center',
+    gap: spacing.xs
   },
   emptyText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
     color: colors.textSecondary,
+  },
+  filterScroll: {
+    gap: spacing.xs,
+    paddingHorizontal: spacing.xs,
+    marginBottom: spacing.xs
+  },
+  filterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.bgSurface,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle
+  },
+  filterChipActive: {
+    backgroundColor: colors.primaryContainer,
+    borderColor: colors.primary
+  },
+  filterChipText: {
     fontFamily: fontFamily.body,
-    fontSize: fontSize.body,
-    letterSpacing: 0,
-    padding: spacing.lg
+    fontSize: 13,
+    color: colors.textSecondary,
+  },
+  filterChipTextActive: {
+    color: colors.primary,
+    fontFamily: fontFamily.bodyMedium
+  },
+  chartNav: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.xs
+  },
+  weekNav: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center'
+  },
+  weekBtn: {
+    height: 32,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    backgroundColor: colors.bgSurface,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    justifyContent: 'center',
+    alignItems: 'center'
+  },
+  weekBtnDisabled: {
+    opacity: 0.5
+  },
+  weekBtnText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
+    color: colors.textSecondary
   }
 });

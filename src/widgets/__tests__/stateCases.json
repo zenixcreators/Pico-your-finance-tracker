@@ -1,0 +1,104 @@
+[
+  {
+    "description": "ERROR when dataError is true",
+    "inputs": { "dataError": true, "todaySpend": 0, "dailyTarget": 1000 },
+    "expectedState": "ERROR",
+    "expectedMood": "confused"
+  },
+  {
+    "description": "FIRST_TIME when no transactions and target <= 0",
+    "inputs": { "hasAnyTransactions": false, "todaySpend": 0, "dailyTarget": 0 },
+    "expectedState": "FIRST_TIME",
+    "expectedMood": "curious"
+  },
+  {
+    "description": "NO_BUDGET when target <= 0 but has transactions",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 100, "dailyTarget": 0 },
+    "expectedState": "NO_BUDGET",
+    "expectedMood": "curious"
+  },
+  {
+    "description": "CELEBRATING when 7-day streak reached",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 500, "dailyTarget": 1000, "consecutiveDaysAtOrUnderTarget": 7 },
+    "expectedState": "CELEBRATING",
+    "expectedMood": "celebrating"
+  },
+  {
+    "description": "CELEBRATING on day 1 of month if previous month finished under budget",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 100, "dailyTarget": 1000, "isFirstDayOfMonth": true, "prevMonthUnderBudget": true },
+    "expectedState": "CELEBRATING",
+    "expectedMood": "celebrating"
+  },
+  {
+    "description": "STREAK when ratio <= 1.00 and streak >= 3",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 800, "dailyTarget": 1000, "consecutiveDaysAtOrUnderTarget": 3 },
+    "expectedState": "STREAK",
+    "expectedMood": "proud"
+  },
+  {
+    "description": "NO_SPENDING when todaySpend is 0 (streak < 3)",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 0, "dailyTarget": 1000, "consecutiveDaysAtOrUnderTarget": 1 },
+    "expectedState": "NO_SPENDING",
+    "expectedMood": "calm"
+  },
+  {
+    "description": "UNDER_HIGH exactly at 0.60 ratio",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 600, "dailyTarget": 1000 },
+    "expectedState": "UNDER_HIGH",
+    "expectedMood": "happy"
+  },
+  {
+    "description": "UNDER at 0.61 ratio",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 610, "dailyTarget": 1000 },
+    "expectedState": "UNDER",
+    "expectedMood": "satisfied"
+  },
+  {
+    "description": "UNDER exactly at 0.80 ratio",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 800, "dailyTarget": 1000 },
+    "expectedState": "UNDER",
+    "expectedMood": "satisfied"
+  },
+  {
+    "description": "NEAR_LIMIT at 0.81 ratio",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 810, "dailyTarget": 1000 },
+    "expectedState": "NEAR_LIMIT",
+    "expectedMood": "worried"
+  },
+  {
+    "description": "NEAR_LIMIT exactly at 1.00 ratio",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 1000, "dailyTarget": 1000 },
+    "expectedState": "NEAR_LIMIT",
+    "expectedMood": "worried"
+  },
+  {
+    "description": "SLIGHTLY_OVER at 1.01 ratio",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 1010, "dailyTarget": 1000 },
+    "expectedState": "SLIGHTLY_OVER",
+    "expectedMood": "surprised"
+  },
+  {
+    "description": "SLIGHTLY_OVER exactly at 1.10 ratio",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 1100, "dailyTarget": 1000 },
+    "expectedState": "SLIGHTLY_OVER",
+    "expectedMood": "surprised"
+  },
+  {
+    "description": "OVER at 1.11 ratio",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 1110, "dailyTarget": 1000 },
+    "expectedState": "OVER",
+    "expectedMood": "exhausted"
+  },
+  {
+    "description": "OVER exactly at 1.30 ratio",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 1300, "dailyTarget": 1000 },
+    "expectedState": "OVER",
+    "expectedMood": "exhausted"
+  },
+  {
+    "description": "CRITICAL above 1.30 ratio",
+    "inputs": { "hasAnyTransactions": true, "todaySpend": 1310, "dailyTarget": 1000 },
+    "expectedState": "CRITICAL",
+    "expectedMood": "exhausted"
+  }
+]

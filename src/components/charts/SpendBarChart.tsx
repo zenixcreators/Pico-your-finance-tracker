@@ -1,176 +1,348 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import Svg, { G, Rect, Text as SvgText } from "react-native-svg";
-import Animated, { FadeIn, useAnimatedProps, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
-
-import { AmountText } from "@/components/ui/AmountText";
+import { StyleSheet, Text, View, Dimensions, Pressable } from "react-native";
+import Svg, { G, Path, Defs, Filter, FeDropShadow } from "react-native-svg";
+import { Ionicons } from "@expo/vector-icons";
+import Animated, {
+  useAnimatedProps,
+  useSharedValue,
+  withTiming,
+  Easing,
+  withDelay,
+  FadeIn,
+  FadeOut,
+} from "react-native-reanimated";
+import { useMoneyStore } from "@/state/MoneyStore";
 import { colors } from "@/theme/colors";
-import { spacing } from "@/theme/spacing";
-import { fontFamily, fontSize } from "@/theme/typography";
+import { fontFamily } from "@/theme/typography";
 
-const AnimatedRect = Animated.createAnimatedComponent(Rect);
+const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 type SpendPoint = {
   day: string;
+  fullDate: string;
   amount: number;
+  transactions: number;
+  percentageOfLimit: number;
+  dominantColor?: string;
+  dominantIcon?: string;
 };
 
 type SpendBarChartProps = {
   data: SpendPoint[];
   loading?: boolean;
+  dailyLimit: number;
+  onBarSelect?: (day: string | null) => void;
 };
+
+const SCREEN_WIDTH = Dimensions.get("window").width;
+const HORIZONTAL_PADDING = 24;
+const CHART_CONTAINER_WIDTH = SCREEN_WIDTH - HORIZONTAL_PADDING * 2;
+const CHART_INNER_PADDING = 16;
+const CHART_WIDTH = CHART_CONTAINER_WIDTH - CHART_INNER_PADDING * 2;
+
+function makeTopRoundedPath(x: number, y: number, width: number, height: number, radius: number): string {
+  "worklet";
+  if (height <= 0 || width <= 0) return "";
+  const r = Math.min(radius, width / 2, height);
+  const right = x + width;
+  const bottom = y + height;
+
+  return `M ${x} ${bottom} L ${x} ${y + r} Q ${x} ${y} ${x + r} ${y} L ${right - r} ${y} Q ${right} ${y} ${right} ${y + r} L ${right} ${bottom} Z`;
+}
 
 function AnimatedBar({
   x,
-  y,
   width,
   height,
-  index
+  index,
+  isSelected,
+  amount,
+  dailyLimit,
+  dominantColor,
+  usableHeight,
+  topPadding,
+  onPress,
 }: {
   x: number;
-  y: number;
   width: number;
   height: number;
   index: number;
+  isSelected: boolean;
+  amount: number;
+  dailyLimit: number;
+  dominantColor?: string;
+  usableHeight: number;
+  topPadding: number;
+  onPress: () => void;
 }) {
-  const progress = useSharedValue(0);
+  const loadProgress = useSharedValue(0);
 
   useEffect(() => {
-    progress.value = withDelay(index * 100, withTiming(1, { duration: 600 }));
-  }, [index, progress]);
+    loadProgress.value = withDelay(
+      index * 40,
+      withTiming(1, { duration: 450, easing: Easing.out(Easing.quad) })
+    );
+  }, [index]);
+
+  const isOverBudget = dailyLimit > 0 && amount > dailyLimit;
+  const fillColor = isOverBudget ? colors.negative : (dominantColor || colors.primary);
+
+  const trackPath = useMemo(
+    () => makeTopRoundedPath(x, topPadding, width, usableHeight, 6),
+    [x, topPadding, width, usableHeight]
+  );
 
   const animatedProps = useAnimatedProps(() => {
-    const currentHeight = height * progress.value;
+    "worklet";
+    const targetHeight = Math.max(height * loadProgress.value, amount === 0 ? 0 : 4);
+    const targetY = topPadding + usableHeight - targetHeight;
+    const fillPath = makeTopRoundedPath(x, targetY, width, targetHeight, 6);
 
     return {
-      height: currentHeight,
-      y: y + height - currentHeight
+      d: fillPath,
+      fill: fillColor,
+      opacity: isSelected ? 1 : 0.85,
     };
   });
 
   return (
-    <AnimatedRect
-      animatedProps={animatedProps}
-      fill={colors.ink}
-      opacity={1}
-      rx={6}
-      width={width}
-      x={x}
-    />
+    <G onPress={onPress}>
+      <Path d={trackPath} fill={colors.bgMuted} />
+      {amount > 0 && <AnimatedPath animatedProps={animatedProps} />}
+    </G>
   );
 }
 
-export function SpendBarChart({ data, loading = false }: SpendBarChartProps) {
-  const [selectedIndex, setSelectedIndex] = useState(-1);
-  const chart = { width: 320, height: 180, top: 18, bottom: 28, left: 8, right: 8 };
-  const maxAmount = useMemo(() => Math.max(...data.map((item) => item.amount), 1), [data]);
-  const barSlot = (chart.width - chart.left - chart.right) / Math.max(data.length, 1);
-  const barWidth = 18;
+export function SpendBarChart({ data, loading = false, dailyLimit, onBarSelect }: SpendBarChartProps) {
+  const { settings } = useMoneyStore();
+  const currencySymbol = settings?.currency || "₹";
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
 
-  useEffect(() => {
-    if (selectedIndex === -1 && data.length > 0) {
-      setSelectedIndex(data.length - 1);
-    }
-  }, [data, selectedIndex]);
+  const chartHeight = 130;
+  const topPadding = 12;
+  const bottomPadding = 8;
+  const usableHeight = chartHeight - topPadding - bottomPadding;
 
-  if (loading) {
-    return (
-      <View style={styles.state}>
-        <Text style={styles.stateText}>Loading weekly spend...</Text>
-      </View>
-    );
-  }
+  const maxWeekSpend = useMemo(() => Math.max(...data.map((item) => item.amount), 0), [data]);
+  const maxAmount = useMemo(() => {
+    return maxWeekSpend > 0 ? maxWeekSpend : (dailyLimit || 1);
+  }, [maxWeekSpend, dailyLimit]);
 
-  if (data.length === 0) {
-    return (
-      <View style={styles.state}>
-        <Text style={styles.stateText}>No weekly spend yet.</Text>
-      </View>
-    );
-  }
+  const todayName = useMemo(() => new Date().toLocaleDateString("en-IN", { weekday: "short" }), []);
 
-  const selected = data[selectedIndex] || data[data.length - 1] || { day: "", amount: 0 };
+  const slotWidth = CHART_WIDTH / 7;
+  const barWidth = slotWidth * 0.65;
+  const sideMargin = (slotWidth - barWidth) / 2;
+
+  if (loading || data.length === 0) return null;
+
+  const hasData = data.some((item) => item.amount > 0);
+  const selectedData = selectedIdx !== null ? data[selectedIdx] : null;
 
   return (
-    <View style={styles.wrapper}>
-      <Animated.View entering={FadeIn.duration(160)} style={styles.tooltip}>
-        <AmountText amount={selected.amount} size="small" />
-      </Animated.View>
-      <Svg accessibilityLabel="Weekly spending bar chart" height={chart.height} width="100%" viewBox={`0 0 ${chart.width} ${chart.height}`}>
-        <G>
-          {data.map((item, index) => {
-            const usableHeight = chart.height - chart.top - chart.bottom;
-            const height = (item.amount / maxAmount) * usableHeight;
-            const x = chart.left + index * barSlot + (barSlot - barWidth) / 2;
-            const y = chart.top + usableHeight - height;
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.subtitle}>Weekly summary</Text>
+          <Text style={styles.title}>Weekly Spending</Text>
+        </View>
+        {selectedData && (
+          <Animated.View
+            entering={FadeIn.duration(200)}
+            exiting={FadeOut.duration(200)}
+            style={styles.pillTooltip}
+          >
+            <Text style={styles.pillText}>
+              {currencySymbol}{selectedData.amount.toLocaleString()} of {currencySymbol}{dailyLimit.toLocaleString()}
+            </Text>
+          </Animated.View>
+        )}
+      </View>
 
-            return (
-              <G key={item.day}>
-                <AnimatedBar height={height} index={index} width={barWidth} x={x} y={y} />
-                <SvgText
-                  fill={colors.textSecondary}
-                  fontFamily={fontFamily.body}
-                  fontSize={11}
-                  textAnchor="middle"
-                  x={x + barWidth / 2}
-                  y={chart.height - 6}
-                >
-                  {item.day}
-                </SvgText>
-              </G>
-            );
-          })}
-        </G>
-      </Svg>
-      <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-        {data.map((item, index) => (
-          <Pressable
-            accessibilityLabel={`Select ${item.day} spend`}
-            accessibilityRole="button"
-            key={item.day}
-            onPress={() => setSelectedIndex(index)}
-            style={[
-              styles.hitArea,
-              {
-                left: `${(index / data.length) * 100}%`,
-                width: `${100 / data.length}%`
-              }
-            ]}
-          />
-        ))}
+      {!hasData ? (
+        <View style={styles.emptyChartContainer}>
+          <View style={styles.dashedBaseline} />
+          <Text style={styles.emptyChartText}>No spends logged this week</Text>
+        </View>
+      ) : (
+        <View style={styles.chartWrapper}>
+          <Svg height={chartHeight} width={CHART_WIDTH}>
+            <Defs>
+              <Filter id="shadow" x="-50%" y="-50%" width="200%" height="200%">
+                <FeDropShadow dx="0" dy="3" stdDeviation="4" floodOpacity="0.1" />
+              </Filter>
+            </Defs>
+
+            <G>
+              {data.map((item, index) => {
+                const height = (item.amount / maxAmount) * usableHeight;
+                const x = index * slotWidth + sideMargin;
+
+                return (
+                  <AnimatedBar
+                    key={item.day}
+                    amount={item.amount}
+                    dailyLimit={dailyLimit}
+                    dominantColor={item.dominantColor}
+                    height={height}
+                    index={index}
+                    isSelected={selectedIdx === index}
+                    topPadding={topPadding}
+                    usableHeight={usableHeight}
+                    width={barWidth}
+                    x={x}
+                    onPress={() => {
+                      const newIdx = selectedIdx === index ? null : index;
+                      setSelectedIdx(newIdx);
+                      onBarSelect?.(newIdx !== null ? data[newIdx].fullDate : null);
+                    }}
+                  />
+                );
+              })}
+            </G>
+          </Svg>
+        </View>
+      )}
+
+      <View style={styles.footer}>
+        {data.map((item, idx) => {
+          const isToday = item.day === todayName;
+          const showIcon = item.amount > 0 && item.dominantIcon;
+          return (
+            <Pressable
+              key={item.day}
+              onPress={() => {
+                const newIdx = selectedIdx === idx ? null : idx;
+                setSelectedIdx(newIdx);
+                onBarSelect?.(newIdx !== null ? data[newIdx].fullDate : null);
+              }}
+              style={[styles.labelWrapper, { width: slotWidth }]}
+            >
+              {showIcon ? (
+                <Ionicons
+                  name={item.dominantIcon as any}
+                  size={14}
+                  color={item.dominantColor || colors.textSecondary}
+                />
+              ) : (
+                <View style={styles.emptyIconSpacer} />
+              )}
+              <Text
+                style={[
+                  styles.dayLabel,
+                  isToday && styles.todayLabel,
+                  selectedIdx === idx && styles.selectedDayLabel,
+                ]}
+              >
+                {item.day[0]}
+              </Text>
+              {isToday && <View style={styles.todayDot} />}
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    minHeight: 212
-  },
-  tooltip: {
-    alignSelf: "center",
-    backgroundColor: colors.bgElevated,
+  container: {
+    backgroundColor: colors.bgSurface,
     borderColor: colors.borderSubtle,
-    borderRadius: 14,
     borderWidth: 1,
-    marginBottom: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xxs
+    borderRadius: 24,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
   },
-  hitArea: {
-    bottom: 0,
-    position: "absolute",
-    top: 36
-  },
-  state: {
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
     alignItems: "center",
-    minHeight: 180,
-    justifyContent: "center"
+    marginBottom: 10,
+    paddingHorizontal: 4,
   },
-  stateText: {
+  title: {
+    color: colors.textPrimary,
+    fontFamily: fontFamily.display,
+    fontSize: 16,
+    fontWeight: "500",
+  },
+  subtitle: {
     color: colors.textSecondary,
     fontFamily: fontFamily.body,
-    fontSize: fontSize.body,
-    letterSpacing: 0
-  }
+    fontSize: 12,
+    marginBottom: 2,
+  },
+  pillTooltip: {
+    backgroundColor: colors.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+  },
+  pillText: {
+    color: colors.white,
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
+  },
+  chartWrapper: {
+    height: 130,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptyChartContainer: {
+    height: 130,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  dashedBaseline: {
+    position: "absolute",
+    bottom: 20,
+    left: 10,
+    right: 10,
+    height: 1,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderStyle: "dashed",
+  },
+  emptyChartText: {
+    fontFamily: fontFamily.body,
+    fontSize: 13,
+    color: colors.textDisabled,
+    textAlign: "center",
+  },
+  footer: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: 8,
+  },
+  labelWrapper: {
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+  },
+  emptyIconSpacer: {
+    height: 14,
+  },
+  dayLabel: {
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+    color: colors.textDisabled,
+    textAlign: "center",
+  },
+  todayLabel: {
+    color: colors.primary,
+    fontFamily: fontFamily.bodyMedium,
+  },
+  selectedDayLabel: {
+    color: colors.primary,
+    fontFamily: fontFamily.bodyMedium,
+  },
+  todayDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.primary,
+    marginTop: 1,
+  },
 });

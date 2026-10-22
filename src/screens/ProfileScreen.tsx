@@ -1,503 +1,463 @@
-import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { File, Paths } from "expo-file-system";
-import * as Sharing from "expo-sharing";
 
-import { AmountText } from "@/components/ui/AmountText";
 import { useMoneyStore } from "@/state/MoneyStore";
 import { colors } from "@/theme/colors";
-import { radius, spacing } from "@/theme/spacing";
-import { fontFamily, fontSize } from "@/theme/typography";
-
-const csvCell = (value: string | number): string => `"${String(value).replace(/"/g, '""')}"`;
+import { layout, radius, spacing } from "@/theme/spacing";
+import { fontFamily } from "@/theme/typography";
+import { DebugLogsScreen } from "./DebugLogsScreen";
+import { NothingBackground } from "@/components/ui/NothingBackground";
+import { AnimatedScreen } from "@/components/ui/AnimatedScreen";
+import { SectionLabel } from "@/components/ui/SectionLabel";
+import { StatCard } from "@/components/ui/StatCard";
+import { ListRow } from "@/components/ui/ListRow";
+import { ImportHistoryScreen } from "./ImportHistoryScreen";
+import { exportTransactions } from "@/utils/exporterUtils";
+import { hasSecurePin, setSecurePin } from "@/utils/security";
+import { SetPinModal } from "@/components/modals/SetPinModal";
 
 export function ProfileScreen() {
+  const insets = useSafeAreaInsets();
   const {
     categories,
     clearAllData,
-    getCategoryById,
-    lockApp,
-    monthLabel,
-    notifications,
     settings,
-    totalSpent,
     transactions,
     updateSettings,
-    simulateNotification
+    requestPermissions,
+    checkNotificationPermission
   } = useMoneyStore();
-  const [message, setMessage] = useState("");
-  const [testText, setTestText] = useState("Paid ₹450 to Zomato");
+  const [showDebug, setShowDebug] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [showSetPin, setShowSetPin] = useState(false);
+  const [permissionState, setPermissionState] = useState<string | null>(null);
 
-  const showMessage = (nextMessage: string) => {
-    setMessage(nextMessage);
-    setTimeout(() => setMessage(""), 3500);
+  const [monthlyBudgetText, setMonthlyBudgetText] = useState<string>("");
+  const [dailyLimitText, setDailyLimitText] = useState<string>("");
+
+  useEffect(() => {
+    setMonthlyBudgetText(settings.monthlyBudget ? String(settings.monthlyBudget) : "");
+    setDailyLimitText(settings.dailyLimit ? String(settings.dailyLimit) : "");
+  }, [settings.monthlyBudget, settings.dailyLimit]);
+
+  const handleMonthlyBudgetChange = (val: string) => {
+    const cleaned = val.replace(/[^\d]/g, "").slice(0, 8);
+    setMonthlyBudgetText(cleaned);
+    updateSettings({ monthlyBudget: Number(cleaned) || 0 });
   };
 
-  const handleReset = () => {
-    clearAllData();
-    showMessage("All transactions and saved data cleared.");
+  const handleDailyLimitChange = (val: string) => {
+    const cleaned = val.replace(/[^\d]/g, "").slice(0, 8);
+    setDailyLimitText(cleaned);
+    updateSettings({ dailyLimit: Number(cleaned) || 0 });
   };
 
-  const exportCsv = async () => {
-    const header = ["Date", "Merchant", "Reason", "Category", "Payment App", "Amount"];
-    const rows = transactions.map((transaction) => {
-      const category = getCategoryById(transaction.categoryId);
-      return [
-        new Date(transaction.timestamp).toLocaleString("en-IN"),
-        transaction.merchant,
-        transaction.reason,
-        category.name,
-        transaction.paymentApp,
-        transaction.amount
-      ];
-    });
-    const csv = [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n");
-    const file = new File(Paths.document, "moneyos-transactions.csv");
-    file.write(csv);
-
-    if (await Sharing.isAvailableAsync()) {
-      await Sharing.shareAsync(file.uri, {
-        dialogTitle: "Export MoneyOS transactions",
-        mimeType: "text/csv"
-      });
-      showMessage("CSV ready to share.");
-      return;
+  const refreshPermissionState = useCallback(async () => {
+    const status = await checkNotificationPermission();
+    if (status === "authorized") {
+      setPermissionState("Permission active.");
+    } else if (status === "denied") {
+      setPermissionState("Access required. Tap to enable.");
+    } else {
+      setPermissionState("Status: " + status);
     }
+  }, [checkNotificationPermission]);
 
-    showMessage("CSV saved on this device.");
+  useEffect(() => {
+    refreshPermissionState();
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        refreshPermissionState();
+      }
+    });
+    return () => sub.remove();
+  }, [refreshPermissionState]);
+
+  const handleRequestPermissions = async () => {
+    await requestPermissions();
+    setTimeout(() => {
+      refreshPermissionState();
+    }, 1000);
   };
+
+  const handleBatterySettings = () => {
+    if (Platform.OS === "android") {
+      try {
+        Linking.sendIntent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS");
+      } catch {
+        Linking.openSettings();
+      }
+    } else {
+      Linking.openSettings();
+    }
+  };
+
+  const handleExport = () => {
+    Alert.alert(
+      "Export data",
+      "Archive your complete history to local storage.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "CSV format", onPress: () => exportTransactions(transactions, categories, "CSV") },
+        { text: "Text format", onPress: () => exportTransactions(transactions, categories, "TXT") }
+      ]
+    );
+  };
+
+  const confirmReset = () => {
+    Alert.alert("Reset app", "This will wipe all data from this device.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Confirm reset", style: "destructive", onPress: clearAllData }
+    ]);
+  };
+
+  const handleToggleAppLock = async (enabled: boolean) => {
+    if (enabled) {
+      const hasPin = await hasSecurePin();
+      if (!hasPin) {
+        setShowSetPin(true);
+        return;
+      }
+    }
+    updateSettings({ lockEnabled: enabled });
+  };
+
+  const handlePromptChangePin = () => {
+    setShowSetPin(true);
+  };
+
+  if (showImport) {
+    return <ImportHistoryScreen onBack={() => setShowImport(false)} />;
+  }
+
+  const topPadding = Math.max(insets.top, 24) + 12;
+  const bottomPadding = layout.navHeight + Math.max(insets.bottom, 4) + 16;
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <View>
-        <Text style={styles.title}>Profile</Text>
-        <Text style={styles.subtitle}>Haneef · Local device mode</Text>
-      </View>
-
-      <View style={styles.grid}>
-        <View style={styles.stat}>
-          <Text style={styles.meta}>{monthLabel}</Text>
-          <AmountText amount={totalSpent} size="medium" />
-        </View>
-        <View style={styles.stat}>
-          <Text style={styles.meta}>Transactions</Text>
-          <Text style={styles.value}>{transactions.length}</Text>
-        </View>
-        <View style={styles.stat}>
-          <Text style={styles.meta}>Categories</Text>
-          <Text style={styles.value}>{categories.length}</Text>
-        </View>
-      </View>
-
-      <View style={styles.card}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.cardTitle}>Export</Text>
-          <Pressable
-            accessibilityLabel="Export transactions as CSV"
-            accessibilityRole="button"
-            onPress={exportCsv}
-            style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
-          >
-            <Ionicons color={colors.white} name="share-outline" size={16} />
-            <Text style={styles.smallButtonText}>CSV</Text>
-          </Pressable>
-        </View>
-        <Text style={styles.rowText}>Share your saved transactions as a CSV file.</Text>
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Financials</Text>
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Monthly Salary / Income</Text>
-          <View style={styles.formRow}>
-            <TextInput
-              accessibilityLabel="Monthly salary"
-              keyboardType="number-pad"
-              onChangeText={(val) => updateSettings({ monthlySalary: Number(val) || 0 })}
-              placeholder="e.g. 50000"
-              placeholderTextColor={colors.textDisabled}
-              style={styles.input}
-              value={settings.monthlySalary ? String(settings.monthlySalary) : ""}
-            />
-            <View style={styles.currencyBadge}>
-              <Text style={styles.currencyText}>₹</Text>
-            </View>
+    <View style={styles.screen}>
+      <NothingBackground tabName="Profile" />
+      <AnimatedScreen>
+        <ScrollView
+          contentContainerStyle={[styles.content, { paddingTop: topPadding, paddingBottom: bottomPadding }]}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Top Title */}
+          <View style={styles.header}>
+            <Pressable onLongPress={() => setShowDebug(true)} delayLongPress={2000}>
+              <Text style={styles.title}>{settings.userName || "haneef"}</Text>
+            </Pressable>
           </View>
-        </View>
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Daily Spending Limit</Text>
-          <View style={styles.formRow}>
-            <TextInput
-              accessibilityLabel="Daily limit"
-              keyboardType="number-pad"
-              onChangeText={(val) => updateSettings({ dailyLimit: Number(val) || 0 })}
-              placeholder="e.g. 2000"
-              placeholderTextColor={colors.textDisabled}
-              style={styles.input}
-              value={settings.dailyLimit ? String(settings.dailyLimit) : ""}
-            />
-            <View style={styles.currencyBadge}>
-              <Text style={styles.currencyText}>₹</Text>
-            </View>
-          </View>
-        </View>
-        <Text style={styles.rowText}>This is used to calculate your savings rate and overspending alerts.</Text>
-      </View>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Security</Text>
-        <View style={styles.formRow}>
-          <Pressable
-            accessibilityLabel="Toggle privacy mode"
-            accessibilityRole="switch"
-            accessibilityState={{ checked: settings.privacyMode }}
-            onPress={() => updateSettings({ privacyMode: !settings.privacyMode })}
-            style={[styles.toggle, settings.privacyMode && styles.toggleActive]}
-          >
-            <Text style={[styles.toggleText, settings.privacyMode && styles.toggleTextActive]}>
-              {settings.privacyMode ? "Privacy on" : "Privacy off"}
-            </Text>
-          </Pressable>
-          <View style={{ flex: 1 }} />
-        </View>
-        <View style={styles.formRow}>
-          <TextInput
-            accessibilityLabel="App lock PIN"
-            keyboardType="number-pad"
-            onChangeText={(pin) => updateSettings({ pin })}
-            placeholder="PIN"
-            placeholderTextColor={colors.textDisabled}
-            secureTextEntry
-            style={styles.input}
-            value={settings.pin}
-          />
-          <Pressable
-            accessibilityLabel="Toggle app lock"
-            accessibilityRole="switch"
-            accessibilityState={{ checked: settings.lockEnabled }}
-            onPress={() => updateSettings({ lockEnabled: !settings.lockEnabled })}
-            style={[styles.toggle, settings.lockEnabled && styles.toggleActive]}
-          >
-            <Text style={[styles.toggleText, settings.lockEnabled && styles.toggleTextActive]}>
-              {settings.lockEnabled ? "Lock on" : "Lock off"}
-            </Text>
-          </Pressable>
-        </View>
-        <View style={styles.formRow}>
-          <Pressable
-            accessibilityLabel="Toggle biometric unlock"
-            accessibilityRole="switch"
-            accessibilityState={{ checked: settings.biometricEnabled }}
-            onPress={() => updateSettings({ biometricEnabled: !settings.biometricEnabled })}
-            style={[styles.toggle, settings.biometricEnabled && styles.toggleActive]}
-          >
-            <Text style={[styles.toggleText, settings.biometricEnabled && styles.toggleTextActive]}>
-              {settings.biometricEnabled ? "Biometric on" : "Biometric off"}
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Lock app now"
-            accessibilityRole="button"
-            onPress={lockApp}
-            style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
-          >
-            <Ionicons color={colors.white} name="lock-closed" size={16} />
-            <Text style={styles.smallButtonText}>Lock now</Text>
-          </Pressable>
-        </View>
-      </View>
+          <Modal visible={showDebug} animationType="slide">
+            <DebugLogsScreen onBack={() => setShowDebug(false)} />
+          </Modal>
 
-      <View style={styles.card}>
-        <View style={styles.row}>
-          <Ionicons color={colors.textPrimary} name="phone-portrait" size={20} />
-          <View style={styles.rowBody}>
-            <Text style={styles.rowTitle}>Local saving</Text>
-            <Text style={styles.rowText}>Transactions, categories, and security settings are saved on this phone.</Text>
-          </View>
-        </View>
-        <View style={styles.separator} />
-        <View style={styles.row}>
-          <Ionicons color={colors.textSecondary} name="notifications" size={20} />
-          <View style={styles.rowBody}>
-            <Text style={styles.rowTitle}>Payment detection</Text>
-            <Text style={styles.rowText}>Manual capture works in Expo Go. Automatic Android notification reading needs a custom build.</Text>
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Test Detection</Text>
-        <Text style={styles.rowText}>Type a mock notification to test the parsing logic.</Text>
-        <View style={styles.formRow}>
-          <TextInput
-            accessibilityLabel="Mock notification text"
-            onChangeText={setTestText}
-            placeholder="e.g. Paid ₹500 to Starbucks"
-            placeholderTextColor={colors.textDisabled}
-            style={styles.input}
-            value={testText}
-          />
-          <Pressable
-            accessibilityLabel="Simulate notification"
-            accessibilityRole="button"
-            onPress={() => {
-              simulateNotification(testText);
-              showMessage("Mock payment processed!");
+          <SetPinModal
+            visible={showSetPin}
+            onClose={() => setShowSetPin(false)}
+            onSuccess={() => {
+              updateSettings({ lockEnabled: true });
+              Alert.alert("PIN Saved", "Your passcode has been updated securely.");
             }}
-            style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
-          >
-            <Ionicons color={colors.white} name="flash" size={16} />
-            <Text style={styles.smallButtonText}>Test</Text>
-          </Pressable>
-        </View>
-        <View style={styles.separator} />
-        <View style={styles.row}>
-          <Ionicons color={colors.textSecondary} name="information-circle-outline" size={20} />
-          <View style={styles.rowBody}>
-            <Text style={styles.rowText}>Try: "Paid ₹120 to Starbucks" or "Sent ₹2500 to Amazon"</Text>
+          />
+
+          {/* Stat Cards (Transactions, Categories) */}
+          <View style={styles.statsRow}>
+            <StatCard value={transactions.length} label="Transactions" />
+            <StatCard value={categories.length} label="Categories" />
           </View>
-        </View>
-      </View>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Alerts</Text>
-        {notifications.length === 0 ? (
-          <Text style={styles.rowText}>No budget alerts right now.</Text>
-        ) : (
-          notifications.map((notification) => (
-            <Text key={notification} style={styles.notification}>
-              • {notification}
+          {/* Section: Data Management */}
+          <View style={styles.section}>
+            <SectionLabel style={styles.sectionLabel}>Data management</SectionLabel>
+            <View style={styles.card}>
+              <ListRow
+                title="Import history"
+                subtitle="Migrate logs from CSV or text"
+                icon="cloud-upload-outline"
+                rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
+                onPress={() => setShowImport(true)}
+              />
+              <View style={styles.divider} />
+              <ListRow
+                title="Export history"
+                subtitle="Save all transactions as CSV/TXT"
+                icon="share-outline"
+                rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
+                onPress={handleExport}
+              />
+            </View>
+          </View>
+
+          {/* Section: Personal Details */}
+          <View style={styles.section}>
+            <SectionLabel style={styles.sectionLabel}>Personal details</SectionLabel>
+            <View style={styles.card}>
+              <ListRow
+                title="Display name"
+                icon="person-outline"
+                rightElement={
+                  <TextInput
+                    style={styles.settingInput}
+                    value={settings.userName}
+                    onChangeText={(val) => updateSettings({ userName: val })}
+                    placeholder="Enter name"
+                    placeholderTextColor={colors.textDisabled}
+                  />
+                }
+              />
+              <View style={styles.divider} />
+              <ListRow
+                title="Currency symbol"
+                icon="cash-outline"
+                rightElement={
+                  <TextInput
+                    style={styles.settingInput}
+                    value={settings.currency || "₹"}
+                    onChangeText={(val) => updateSettings({ currency: val })}
+                    placeholder="₹"
+                    placeholderTextColor={colors.textDisabled}
+                    maxLength={3}
+                  />
+                }
+              />
+            </View>
+          </View>
+
+          {/* Section: Financial Targets */}
+          <View style={styles.section}>
+            <SectionLabel style={styles.sectionLabel}>Financial targets</SectionLabel>
+            <View style={styles.card}>
+              <ListRow
+                title="Monthly budget"
+                icon="wallet-outline"
+                rightElement={
+                  <TextInput
+                    style={styles.settingInput}
+                    keyboardType="number-pad"
+                    value={monthlyBudgetText}
+                    onChangeText={handleMonthlyBudgetChange}
+                    placeholder="0"
+                    placeholderTextColor={colors.textDisabled}
+                    maxLength={8}
+                  />
+                }
+              />
+              <View style={styles.divider} />
+              <ListRow
+                title="Daily budget"
+                icon="speedometer-outline"
+                rightElement={
+                  <TextInput
+                    style={styles.settingInput}
+                    keyboardType="number-pad"
+                    value={dailyLimitText}
+                    onChangeText={handleDailyLimitChange}
+                    placeholder="0"
+                    placeholderTextColor={colors.textDisabled}
+                    maxLength={8}
+                  />
+                }
+              />
+            </View>
+          </View>
+
+          {/* Section: Security & Privacy */}
+          <View style={styles.section}>
+            <SectionLabel style={styles.sectionLabel}>Security & privacy</SectionLabel>
+            <View style={styles.card}>
+              <ListRow
+                title="App lock"
+                icon="lock-closed-outline"
+                rightElement={
+                  <Switch
+                    value={settings.lockEnabled}
+                    onValueChange={handleToggleAppLock}
+                    trackColor={{ false: colors.bgMuted, true: colors.primaryContainer }}
+                    thumbColor={settings.lockEnabled ? colors.primary : colors.white}
+                  />
+                }
+              />
+              {settings.lockEnabled && (
+                <>
+                  <View style={styles.divider} />
+                  <ListRow
+                    title="Change PIN"
+                    subtitle="Set a custom passcode for app lock"
+                    icon="key-outline"
+                    rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
+                    onPress={handlePromptChangePin}
+                  />
+                </>
+              )}
+              <View style={styles.divider} />
+              <ListRow
+                title="Fingerprint / Face ID"
+                icon="finger-print-outline"
+                rightElement={
+                  <Switch
+                    value={settings.biometricEnabled}
+                    onValueChange={(val) => {
+                      updateSettings({
+                        biometricEnabled: val,
+                        lockEnabled: val ? true : settings.lockEnabled
+                      });
+                    }}
+                    trackColor={{ false: colors.bgMuted, true: colors.primaryContainer }}
+                    thumbColor={settings.biometricEnabled ? colors.primary : colors.white}
+                  />
+                }
+              />
+              <View style={styles.divider} />
+              <ListRow
+                title="Auto-add trusted merchants"
+                subtitle="Automatically confirm purchases from frequent merchants"
+                icon="checkmark-circle-outline"
+                rightElement={
+                  <Switch
+                    value={settings.autoAddTrustedMerchants}
+                    onValueChange={(val) => updateSettings({ autoAddTrustedMerchants: val })}
+                    trackColor={{ false: colors.bgMuted, true: colors.primaryContainer }}
+                    thumbColor={settings.autoAddTrustedMerchants ? colors.primary : colors.white}
+                  />
+                }
+              />
+              <View style={styles.divider} />
+              <ListRow
+                title="Privacy mask"
+                icon="eye-off-outline"
+                rightElement={
+                  <Switch
+                    value={settings.privacyMode}
+                    onValueChange={(val) => updateSettings({ privacyMode: val })}
+                    trackColor={{ false: colors.bgMuted, true: colors.primaryContainer }}
+                    thumbColor={settings.privacyMode ? colors.primary : colors.white}
+                  />
+                }
+              />
+            </View>
+          </View>
+
+          {/* On-Device Privacy Note */}
+          <View style={styles.privacyNoteBox}>
+            <Ionicons name="shield-checkmark" size={16} color={colors.primary} />
+            <Text style={styles.privacyNoteText}>
+              All parsing is on-device. Raw message text is never stored, only extracted fields.
             </Text>
-          ))
-        )}
-      </View>
+          </View>
 
-      <Pressable
-        accessibilityLabel="Clear all data"
-        accessibilityRole="button"
-        onPress={handleReset}
-        style={({ pressed }) => [styles.resetButton, pressed && styles.pressed]}
-      >
-        <Ionicons color={colors.textPrimary} name="refresh" size={18} />
-        <Text style={styles.resetText}>Clear all data</Text>
-      </Pressable>
+          {/* Section: Diagnostics */}
+          <View style={styles.section}>
+            <SectionLabel style={styles.sectionLabel}>Diagnostics</SectionLabel>
+            <View style={styles.card}>
+              <ListRow
+                title="Listener service"
+                subtitle={permissionState || undefined}
+                icon="shield-checkmark-outline"
+                rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
+                onPress={handleRequestPermissions}
+              />
+              {Platform.OS === "android" ? (
+                <>
+                  <View style={styles.divider} />
+                  <ListRow
+                    title="Battery optimization"
+                    subtitle="Set to Unrestricted for background capture"
+                    icon="battery-charging-outline"
+                    rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
+                    onPress={handleBatterySettings}
+                  />
+                </>
+              ) : null}
+            </View>
+          </View>
 
-      {message ? <Text style={styles.successText}>{message}</Text> : null}
-    </ScrollView>
+          {/* Reset Action */}
+          <Pressable onPress={confirmReset} style={styles.dangerZone}>
+            <Text style={styles.dangerText}>Factory reset</Text>
+          </Pressable>
+        </ScrollView>
+      </AnimatedScreen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
     backgroundColor: colors.bgBase,
-    flex: 1
+    flex: 1,
   },
   content: {
-    gap: spacing.xl,
-    padding: spacing.xl,
-    paddingBottom: 120,
-    paddingTop: spacing["3xl"]
+    paddingHorizontal: 16,
+    paddingTop: 16, // 16px padding below status bar
+  },
+  header: {
+    marginBottom: 16, // 16px space below title
   },
   title: {
-    color: colors.textPrimary,
     fontFamily: fontFamily.display,
-    fontSize: fontSize.xl,
-    letterSpacing: 0
+    fontSize: 28, // 28px Figtree Medium
+    fontWeight: "500",
+    color: colors.textPrimary, // #202124
   },
-  subtitle: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.body,
-    letterSpacing: 0,
-    marginTop: spacing.xs
+  statsRow: {
+    flexDirection: 'row',
+    gap: 12, // 12px gap between side-by-side cards
   },
-  grid: {
-    flexDirection: "row",
-    gap: spacing.sm
+  section: {
+    marginTop: 24, // 24px above section label
   },
-  stat: {
-    backgroundColor: colors.bgSurface,
-    borderColor: colors.borderSubtle,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    flex: 1,
-    gap: spacing.xs,
-    minHeight: 88,
-    padding: spacing.md
-  },
-  meta: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.xs,
-    letterSpacing: 0
-  },
-  value: {
-    color: colors.textPrimary,
-    fontFamily: fontFamily.monoBold,
-    fontSize: fontSize.lg,
-    letterSpacing: 0
+  sectionLabel: {
+    marginBottom: 8, // 8px between label and its card
   },
   card: {
-    backgroundColor: colors.bgSurface,
-    borderColor: colors.borderSubtle,
-    borderRadius: radius.lg,
+    backgroundColor: colors.bgSurface, // White fill
+    borderRadius: radius.card,         // Radius 24
     borderWidth: 1,
-    gap: spacing.md,
-    padding: spacing.md
+    borderColor: colors.borderSubtle,  // 1px #DADCE0 border
+    overflow: 'hidden',
   },
-  sectionHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between"
-  },
-  cardTitle: {
+  settingInput: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 16,
     color: colors.textPrimary,
-    fontFamily: fontFamily.display,
-    fontSize: fontSize.lg,
-    letterSpacing: 0
+    textAlign: 'right',
+    minWidth: 80,
+    padding: 0,
+    margin: 0,
   },
-  row: {
-    alignItems: "flex-start",
-    flexDirection: "row",
-    gap: spacing.sm
-  },
-  rowBody: {
-    flex: 1,
-    gap: spacing.xxs
-  },
-  rowTitle: {
-    color: colors.textPrimary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.body,
-    letterSpacing: 0
-  },
-  rowText: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.xs,
-    letterSpacing: 0,
-    lineHeight: 18
-  },
-  formRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.xs
-  },
-  fieldGroup: {
-    gap: spacing.xs
-  },
-  label: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.sm,
-    letterSpacing: 0
-  },
-  currencyBadge: {
-    alignItems: "center",
-    backgroundColor: colors.bgElevated,
-    borderColor: colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    height: 44,
-    justifyContent: "center",
-    width: 44
-  },
-  currencyText: {
-    color: colors.textPrimary,
-    fontFamily: fontFamily.monoBold,
-    fontSize: fontSize.body
-  },
-  input: {
-    backgroundColor: colors.bgElevated,
-    borderColor: colors.borderSubtle,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    color: colors.textPrimary,
-    flex: 1,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.body,
-    letterSpacing: 0,
-    minHeight: 44,
-    minWidth: 0,
-    paddingHorizontal: spacing.sm
-  },
-  smallButton: {
-    alignItems: "center",
-    backgroundColor: colors.ink,
-    borderRadius: radius.full,
-    flexDirection: "row",
-    gap: spacing.xs,
-    minHeight: 40,
-    paddingHorizontal: spacing.md
-  },
-  smallButtonText: {
-    color: colors.white,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.xs,
-    letterSpacing: 0
-  },
-  toggle: {
-    alignItems: "center",
-    backgroundColor: colors.bgElevated,
-    borderColor: colors.borderSubtle,
-    borderRadius: radius.full,
-    borderWidth: 1,
-    flex: 1,
-    minHeight: 44,
-    justifyContent: "center",
-    paddingHorizontal: spacing.sm
-  },
-  toggleActive: {
-    backgroundColor: colors.ink,
-    borderColor: colors.ink
-  },
-  toggleText: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.xs,
-    letterSpacing: 0
-  },
-  toggleTextActive: {
-    color: colors.white
-  },
-  separator: {
-    backgroundColor: colors.borderSubtle,
+  divider: {
     height: 1,
-    marginVertical: spacing.md
+    backgroundColor: colors.borderSubtle, // 1px #DADCE0
+    marginLeft: 16,                      // Inset 16px from left
   },
-  notification: {
-    color: colors.textPrimary,
-    fontFamily: fontFamily.body,
-    fontSize: fontSize.body,
-    letterSpacing: 0,
-    lineHeight: 22
+  dangerZone: {
+    marginTop: 24,
+    paddingVertical: 16,
+    alignItems: 'center',
   },
-  resetButton: {
-    alignItems: "center",
-    alignSelf: "flex-start",
-    backgroundColor: colors.bgSurface,
-    borderColor: colors.borderSubtle,
-    borderRadius: radius.full,
-    borderWidth: 1,
+  dangerText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+    color: colors.negative,
+  },
+  privacyNoteBox: {
     flexDirection: "row",
-    gap: spacing.xs,
-    minHeight: 44,
-    paddingHorizontal: spacing.md
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: colors.primaryContainer,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: radius.card,
+    marginTop: 16,
   },
-  pressed: {
-    opacity: 0.76
+  privacyNoteText: {
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+    color: colors.primary,
+    flex: 1,
+    lineHeight: 18,
   },
-  resetText: {
-    color: colors.textPrimary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.body,
-    letterSpacing: 0
-  },
-  successText: {
-    color: colors.textPrimary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.body,
-    letterSpacing: 0
-  }
 });

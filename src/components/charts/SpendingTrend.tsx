@@ -1,70 +1,103 @@
 import { useMemo } from "react";
-import { StyleSheet, Text, View } from "react-native";
-import Svg, { Path, Polyline } from "react-native-svg";
-
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import Svg, { Path, Rect } from "react-native-svg";
 import { colors } from "@/theme/colors";
-import { radius, spacing } from "@/theme/spacing";
-import { fontFamily, fontSize } from "@/theme/typography";
+import { spacing } from "@/theme/spacing";
+import { fontFamily } from "@/theme/typography";
 
 type SpendingTrendProps = {
   transactions: { timestamp: string; amount: number }[];
   loading?: boolean;
+  selectedMonth?: Date;
 };
 
-export function SpendingTrend({ transactions, loading = false }: SpendingTrendProps) {
+export function SpendingTrend({ transactions, loading = false, selectedMonth }: SpendingTrendProps) {
+  const { width: windowWidth } = useWindowDimensions();
   const chartHeight = 120;
-  const chartWidth = 320;
-  const padding = 10;
+  const paddingY = 20;
+  const chartWidth = Math.max(240, Math.min(420, windowWidth - 88));
 
   const data = useMemo(() => {
-    const last30Days = [...Array(30)].map((_, i) => {
-      const d = new Date();
-      d.setDate(d.getDate() - (29 - i));
-      return d.toISOString().split("T")[0];
+    const windowDate = selectedMonth ? new Date(selectedMonth) : new Date();
+    const daysToShow = selectedMonth ? new Date(windowDate.getFullYear(), windowDate.getMonth() + 1, 0).getDate() : 30;
+
+    const dates = [...Array(daysToShow)].map((_, i) => {
+      const d = new Date(windowDate.getFullYear(), windowDate.getMonth(), selectedMonth ? i + 1 : windowDate.getDate() - (daysToShow - 1 - i));
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
     });
 
-    const dailyTotals = last30Days.map((date) => {
+    return dates.map((date) => {
       const amount = transactions
-        .filter((tx) => tx.timestamp.startsWith(date))
+        .filter((tx) => tx.timestamp && tx.timestamp.includes(date))
         .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
       return { date, amount };
     });
+  }, [transactions, selectedMonth]);
 
-    return dailyTotals;
-  }, [transactions]);
+  const maxAmount = useMemo(() => {
+    const actualMax = Math.max(...data.map((d) => d.amount));
+    return actualMax > 0 ? actualMax : 1000;
+  }, [data]);
 
-  const maxAmount = Math.max(...data.map((d) => d.amount), 1);
-  const points = data
-    .map((d, i) => {
-      const x = (i / (data.length - 1)) * (chartWidth - padding * 2) + padding;
-      const y = chartHeight - (d.amount / maxAmount) * (chartHeight - padding * 2) - padding;
-      return `${x},${y}`;
-    })
-    .join(" ");
+  const points = useMemo(() => {
+    return data.map((d, i) => {
+      const x = data.length > 1 ? (i / (data.length - 1)) * chartWidth : chartWidth / 2;
+      const y = chartHeight - (d.amount / maxAmount) * (chartHeight - paddingY * 2) - paddingY;
+      return { x, y, amount: d.amount };
+    });
+  }, [chartWidth, data, maxAmount]);
+
+  const barWidth = Math.max(2, (chartWidth / Math.max(data.length, 1)) - 2);
 
   if (loading) return null;
 
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.title}>30-Day Trend</Text>
-        <View style={styles.redDot} />
+        <View style={styles.headerLead}>
+          <View style={styles.activeIndicator} />
+          <Text style={styles.eyebrow}>Activity volume</Text>
+        </View>
+        <View style={styles.titleRow}>
+            <Text style={styles.title}>Spending Activity</Text>
+            <View style={styles.badge}>
+                <Text style={styles.badgeText}>{selectedMonth ? 'Monthly' : '30 days'}</Text>
+            </View>
+        </View>
       </View>
-      <View style={styles.chartWrapper}>
-        <Svg height={chartHeight} width="100%" viewBox={`0 0 ${chartWidth} ${chartHeight}`}>
-          <Polyline
-            fill="none"
-            points={points}
-            stroke={colors.ink}
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+
+      <View style={styles.chartArea}>
+        <Svg height={chartHeight} width={chartWidth}>
+          {[0, 0.5, 1].map((p, i) => (
+             <Path
+                key={`grid-${i}`}
+                d={`M 0 ${p * chartHeight} L ${chartWidth} ${p * chartHeight}`}
+                stroke={colors.borderSubtle}
+                strokeWidth="0.5"
+                strokeDasharray="2 4"
+             />
+          ))}
+
+          {points.map((p, i) => (
+              <Rect
+                key={`bar-${i}`}
+                x={p.x - barWidth / 2}
+                y={p.y}
+                width={barWidth}
+                height={chartHeight - p.y}
+                fill={p.amount > 0 ? colors.primary : colors.bgMuted}
+                rx={1}
+              />
+          ))}
         </Svg>
       </View>
+
       <View style={styles.footer}>
-        <Text style={styles.label}>30 days ago</Text>
-        <Text style={styles.label}>Today</Text>
+        <Text style={styles.timestamp}>{selectedMonth ? '1st' : '30 days ago'}</Text>
+        <Text style={styles.timestamp}>Today</Text>
       </View>
     </View>
   );
@@ -74,40 +107,68 @@ const styles = StyleSheet.create({
   container: {
     backgroundColor: colors.bgSurface,
     borderColor: colors.borderSubtle,
-    borderRadius: radius.lg,
+    borderRadius: 24,
     borderWidth: 1,
-    padding: spacing.md
+    padding: spacing.lg,
+  },
+  header: {
+    marginBottom: spacing.xl
+  },
+  headerLead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4
+  },
+  activeIndicator: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.primary
+  },
+  eyebrow: {
+    color: colors.textSecondary,
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between'
   },
   title: {
     color: colors.textPrimary,
     fontFamily: fontFamily.display,
-    fontSize: fontSize.md
+    fontSize: 20,
+    fontWeight: '500',
   },
-  header: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: spacing.md
+  badge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 4,
+    backgroundColor: colors.bgMuted,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle
   },
-  redDot: {
-    backgroundColor: "#FF0000",
-    borderRadius: 2,
-    height: 4,
-    width: 4
+  badgeText: {
+    color: colors.textSecondary,
+    fontFamily: fontFamily.body,
+    fontSize: 12
   },
-  chartWrapper: {
+  chartArea: {
     height: 120,
-    justifyContent: "center",
-    width: "100%"
+    width: "100%",
+    alignItems: 'center',
+    justifyContent: 'center'
   },
   footer: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginTop: spacing.xs
+    marginTop: spacing.lg,
   },
-  label: {
+  timestamp: {
     color: colors.textSecondary,
     fontFamily: fontFamily.body,
-    fontSize: fontSize.xs
+    fontSize: 12,
   }
 });

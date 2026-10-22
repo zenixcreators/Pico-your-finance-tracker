@@ -7,52 +7,140 @@ import { GradientButton } from "@/components/ui/GradientButton";
 import { useMoneyStore } from "@/state/MoneyStore";
 import { colors } from "@/theme/colors";
 import { radius, spacing } from "@/theme/spacing";
-import { fontFamily, fontSize } from "@/theme/typography";
+import { fontFamily } from "@/theme/typography";
+import { checkLockoutStatus, resetThrottling, verifyPin } from "@/utils/security";
 
 type AppLockGateProps = {
   children: ReactNode;
 };
+
+function formatMSS(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+function getLockoutMessage(secs: number): string {
+  return `Too many attempts. Try again in ${formatMSS(secs)}, or use fingerprint/face.`;
+}
 
 export function AppLockGate({ children }: AppLockGateProps) {
   const { loading, locked, settings, unlockApp } = useMoneyStore();
   const [pin, setPin] = useState("");
   const [message, setMessage] = useState("");
   const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [lockoutSecs, setLockoutSecs] = useState(0);
 
   useEffect(() => {
-    LocalAuthentication.hasHardwareAsync()
-      .then((hardware) => {
-        if (!hardware) {
-          setBiometricAvailable(false);
-          return false;
+    const checkBiometrics = async () => {
+      try {
+        const hasHardware = await LocalAuthentication.hasHardwareAsync();
+        const types = await LocalAuthentication.supportedAuthenticationTypesAsync();
+        const isEnrolled = await LocalAuthentication.isEnrolledAsync();
+        const available = hasHardware && types.length > 0 && isEnrolled;
+        setBiometricAvailable(available);
+
+        if (settings.biometricEnabled && !available) {
+          setMessage("Biometrics not set up or unavailable on this device.");
         }
+      } catch (e) {
+        setBiometricAvailable(false);
+        if (settings.biometricEnabled) {
+          setMessage("Biometrics not set up or unavailable on this device.");
+        }
+      }
+    };
+    checkBiometrics();
+  }, [settings.biometricEnabled]);
 
-        return LocalAuthentication.isEnrolledAsync();
-      })
-      .then((enrolled) => setBiometricAvailable(enrolled))
-      .catch(() => setBiometricAvailable(false));
-  }, []);
+  useEffect(() => {
+    if (locked) {
+      checkLockoutStatus().then((status) => {
+        if (status.isLockedOut) {
+          setLockoutSecs(status.remainingSeconds);
+          setMessage(getLockoutMessage(status.remainingSeconds));
+        }
+      });
+    }
+  }, [locked]);
 
-  const unlockWithPin = () => {
-    if (pin === settings.pin) {
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    if (lockoutSecs > 0) {
+      timer = setInterval(() => {
+        setLockoutSecs((prev) => {
+          if (prev <= 1) {
+            clearInterval(timer);
+            setMessage("");
+            return 0;
+          }
+          const next = prev - 1;
+          setMessage(getLockoutMessage(next));
+          return next;
+        });
+      }, 1000);
+    }
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [lockoutSecs]);
+
+  useEffect(() => {
+    if (locked && settings.lockEnabled && settings.biometricEnabled && biometricAvailable) {
+      const timer = setTimeout(() => {
+        unlockWithBiometric();
+      }, 300);
+      return () => clearTimeout(timer);
+    }
+  }, [locked, settings.lockEnabled, settings.biometricEnabled, biometricAvailable]);
+
+  const unlockWithPin = async () => {
+    const result = await verifyPin(pin);
+    if (result.success) {
       setPin("");
       setMessage("");
       unlockApp();
       return;
     }
 
-    setMessage("Wrong PIN. Try again.");
+    if (result.isLockedOut) {
+      setLockoutSecs(result.lockoutRemainingSeconds);
+      setMessage(getLockoutMessage(result.lockoutRemainingSeconds));
+      setPin("");
+      return;
+    }
+
+    setMessage("Wrong PIN. Please try again.");
+    setPin("");
   };
 
   const unlockWithBiometric = async () => {
-    const result = await LocalAuthentication.authenticateAsync({
-      promptMessage: "Unlock MoneyOS",
-      cancelLabel: "Use PIN"
-    });
+    if (!biometricAvailable) {
+      setMessage("Biometrics not set up or unavailable on this device.");
+      return;
+    }
 
-    if (result.success) {
-      setMessage("");
-      unlockApp();
+    try {
+      // On Android, disableDeviceFallback: true allows repeat biometric prompts without crashes
+      const result = await LocalAuthentication.authenticateAsync({
+        promptMessage: "Unlock MoneyOS",
+        cancelLabel: "Cancel",
+        disableDeviceFallback: true,
+        requireConfirmation: false,
+      });
+
+      if (result?.success) {
+        await resetThrottling();
+        setLockoutSecs(0);
+        setPin("");
+        setMessage("");
+        unlockApp();
+      } else if (result?.error && result.error !== "user_cancel") {
+        setMessage("Biometric verification failed. Try PIN or tap below.");
+      }
+    } catch (e) {
+      console.warn("Biometric failed", e);
+      setMessage("Biometric prompt error. Enter PIN.");
     }
   };
 
@@ -64,7 +152,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
     <View style={styles.screen}>
       <View style={styles.card}>
         <View style={styles.icon}>
-          <Ionicons color={colors.textPrimary} name="lock-closed" size={26} />
+          <Ionicons color={colors.primary} name="lock-closed" size={24} />
         </View>
         <Text style={styles.title}>MoneyOS Locked</Text>
         <Text style={styles.subtitle}>Enter your PIN to continue.</Text>
@@ -78,17 +166,23 @@ export function AppLockGate({ children }: AppLockGateProps) {
           secureTextEntry
           style={styles.input}
           value={pin}
+          editable={lockoutSecs === 0}
         />
-        {message ? <Text style={[styles.message, { color: colors.danger }]}>{message}</Text> : null}
-        <GradientButton accessibilityLabel="Unlock app" disabled={pin.length === 0} label="Unlock" onPress={unlockWithPin} />
-        {settings.biometricEnabled && biometricAvailable ? (
+        {message ? <Text style={styles.message}>{message}</Text> : null}
+        <GradientButton
+          accessibilityLabel="Unlock app"
+          disabled={pin.length === 0 || lockoutSecs > 0}
+          label="Unlock"
+          onPress={unlockWithPin}
+        />
+        {settings.biometricEnabled ? (
           <Pressable
             accessibilityLabel="Unlock with biometrics"
             accessibilityRole="button"
             onPress={unlockWithBiometric}
             style={({ pressed }) => [styles.biometric, pressed && styles.pressed]}
           >
-            <Ionicons color={colors.textPrimary} name="finger-print" size={18} />
+            <Ionicons color={colors.primary} name="finger-print" size={18} />
             <Text style={styles.biometricText}>Use biometrics</Text>
           </Pressable>
         ) : null}
@@ -103,62 +197,57 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bgBase,
     flex: 1,
     justifyContent: "center",
-    padding: spacing.xl
+    padding: spacing.xl,
   },
   card: {
     alignItems: "stretch",
     backgroundColor: colors.bgSurface,
     borderColor: colors.borderSubtle,
-    borderRadius: radius.xl,
+    borderRadius: radius["2xl"],
     borderWidth: 1,
     gap: spacing.md,
     padding: spacing.xl,
-    width: "100%"
+    width: "100%",
   },
   icon: {
     alignItems: "center",
     alignSelf: "center",
-    backgroundColor: colors.bgElevated,
-    borderColor: colors.borderSubtle,
-    borderWidth: 1,
+    backgroundColor: colors.primaryContainer,
     borderRadius: radius.full,
-    height: 56,
+    height: 52,
     justifyContent: "center",
-    width: 56
+    width: 52,
   },
   title: {
     color: colors.textPrimary,
     fontFamily: fontFamily.display,
-    fontSize: fontSize.xl,
-    letterSpacing: 0,
-    textAlign: "center"
+    fontSize: 22,
+    fontWeight: "500",
+    textAlign: "center",
   },
   subtitle: {
     color: colors.textSecondary,
     fontFamily: fontFamily.body,
-    fontSize: fontSize.body,
-    letterSpacing: 0,
-    textAlign: "center"
+    fontSize: 14,
+    textAlign: "center",
   },
   input: {
-    backgroundColor: colors.bgElevated,
+    backgroundColor: colors.bgSurface,
     borderColor: colors.borderSubtle,
     borderRadius: radius.md,
     borderWidth: 1,
     color: colors.textPrimary,
-    fontFamily: fontFamily.mono,
-    fontSize: fontSize.lg,
-    letterSpacing: 0,
-    minHeight: 52,
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 18,
+    minHeight: 48,
     paddingHorizontal: spacing.md,
-    textAlign: "center"
+    textAlign: "center",
   },
   message: {
-    color: colors.textPrimary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.body,
-    letterSpacing: 0,
-    textAlign: "center"
+    color: colors.negative,
+    fontFamily: fontFamily.body,
+    fontSize: 13,
+    textAlign: "center",
   },
   biometric: {
     alignItems: "center",
@@ -166,15 +255,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: spacing.xs,
     minHeight: 40,
-    paddingHorizontal: spacing.md
+    paddingHorizontal: spacing.md,
   },
   pressed: {
-    opacity: 0.76
+    opacity: 0.76,
   },
   biometricText: {
-    color: colors.textPrimary,
-    fontFamily: fontFamily.bodySemiBold,
-    fontSize: fontSize.body,
-    letterSpacing: 0
-  }
+    color: colors.primary,
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+  },
 });
