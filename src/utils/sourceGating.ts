@@ -1,16 +1,3 @@
-const ALLOWED_PACKAGES = new Set([
-  "com.phonepe.app",
-  "com.google.android.apps.nfc.phone", // GPay
-  "net.one97.paytm",
-  "com.sbi.upi",
-  "com.hdfcbank.payzapp",
-  "com.icicibank.mobilebanking",
-  "com.axis.mobile",
-  "com.dreamplug.credapp",
-  "com.kotak.mbanking",
-  "com.indusind.mobile",
-]);
-
 const DENIED_PACKAGES = new Set([
   "com.whatsapp",
   "com.whatsapp.w4b",
@@ -18,19 +5,19 @@ const DENIED_PACKAGES = new Set([
   "com.instagram.android",
   "com.facebook.katana",
   "com.facebook.orca",
-  "com.google.android.apps.messaging",
+  "com.snapchat.android",
+  "com.slack",
+  "com.discord",
+  "com.twitter.android",
 ]);
 
 export function isPackageAllowed(packageName: string, isDebug: boolean = false): boolean {
   if (!packageName) return false;
   const norm = packageName.trim().toLowerCase();
 
+  // Explicitly deny chat and social media apps
   if (DENIED_PACKAGES.has(norm)) {
     return false;
-  }
-
-  if (ALLOWED_PACKAGES.has(norm)) {
-    return true;
   }
 
   // Shell test notifications in debug build
@@ -38,12 +25,24 @@ export function isPackageAllowed(packageName: string, isDebug: boolean = false):
     return true;
   }
 
-  // General heuristic for banking & payment packages
+  // Allow any SMS app, bank app, or payment/wallet app
   if (
+    norm.includes("messaging") ||
+    norm.includes("mms") ||
+    norm.includes("sms") ||
     norm.includes("bank") ||
     norm.includes("upi") ||
     norm.includes("pay") ||
-    norm.includes("wallet")
+    norm.includes("paisa") ||
+    norm.includes("wallet") ||
+    norm.includes("cred") ||
+    norm.includes("money") ||
+    norm.includes("slice") ||
+    norm.includes("truecaller") ||
+    norm.includes("one97") ||
+    norm.includes("phonepe") ||
+    norm.includes("nfc.phone") ||
+    norm.includes("dreamplug")
   ) {
     return true;
   }
@@ -51,9 +50,9 @@ export function isPackageAllowed(packageName: string, isDebug: boolean = false):
   return false;
 }
 
-export function isOwnAppPackage(packageName: string, ownPackageName: string = "com.moneyos.pico"): boolean {
+export function isOwnAppPackage(packageName: string, ownPackageName: string = "com.pico.app"): boolean {
   if (!packageName) return false;
   const norm = packageName.trim().toLowerCase();
   const ownNorm = ownPackageName.trim().toLowerCase();
-  return norm === ownNorm || norm.includes("moneyos") || norm.includes("pico");
+  return norm === ownNorm;
 }

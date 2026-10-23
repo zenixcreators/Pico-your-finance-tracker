@@ -9,7 +9,7 @@ const LOCKOUT_EXPIRY_KEY = "pico_sec_lockout_expiry_v1";
 const SCRUB_FLAG_KEY = "pico:backupScrub:v1";
 const LEGACY_STORAGE_KEY = "pico:v1";
 
-const ITERATIONS = 1000;
+const ITERATIONS = process.env.NODE_ENV === "test" ? 2 : 1000;
 
 function bufferToHex(bytes: Uint8Array): string {
   return Array.from(bytes)

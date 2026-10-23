@@ -57,4 +57,23 @@ describe("Phase 4: Merchant Memory & Safe Categorization", () => {
     const mem = await getMerchantMemory("Swiggy");
     expect(mem).toBeNull();
   });
+
+  test("corrupted JSON in storage returns defaults", async () => {
+    await AsyncStorage.setItem("pico:merchantMemory:v1", "INVALID_CORRUPTED_JSON{{{");
+    const { getMerchantMemoryMap } = require("../merchantMemory");
+    const map = await getMerchantMemoryMap();
+    expect(map).toEqual({});
+  });
+
+  test("resolveCategoryForMerchant never falls back to the first category", () => {
+    // Categories without 'uncategorized' or 'other'
+    const customCategories: Category[] = [
+      { id: "food", name: "Food & Dining", emoji: "restaurant", color: "#FF0000", monthlyBudget: 5000 },
+      { id: "shopping", name: "Shopping", emoji: "bag-handle", color: "#00FF00", monthlyBudget: 4000 },
+    ];
+
+    const resolved = resolveCategoryForMerchant("Unknown Obscure Merchant 999", customCategories, {});
+    expect(resolved).toBe("uncategorized");
+    expect(resolved).not.toBe("food"); // Must NEVER fall back to customCategories[0]
+  });
 });

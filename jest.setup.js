@@ -30,3 +30,15 @@ jest.mock("expo-crypto", () => {
     }),
   };
 });
+
+jest.mock("@notifee/react-native", () => ({
+  createChannel: jest.fn(async () => {}),
+  getChannel: jest.fn(async () => ({ blocked: false })),
+  displayNotification: jest.fn(async () => {}),
+  cancelNotification: jest.fn(async () => {}),
+  AndroidImportance: { HIGH: 4, DEFAULT: 3, LOW: 2 },
+  AndroidGroupAlertBehavior: { SUMMARY: 1 },
+  EventType: { ACTION_PRESS: 1, DISMISSED: 2 },
+  onBackgroundEvent: jest.fn(),
+  onForegroundEvent: jest.fn(),
+}));

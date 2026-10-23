@@ -20,6 +20,7 @@ import { AllTransactionsScreen } from "./AllTransactionsScreen";
 import { CategoryBreakdownGrid } from "@/components/home/CategoryBreakdownGrid";
 import { QuickAddWidget } from "@/components/widgets/QuickAddWidget";
 import { EditExpenseSheet } from "@/components/edit-expense/EditExpenseSheet";
+import { useDeepLinking } from "@/hooks/useDeepLinking";
 
 function TransactionRow({
   transaction,
@@ -96,7 +97,7 @@ export function HomeScreen() {
   const [weekOffset, setWeekOffset] = useState(0);
 
   const pendingReviewItems = useMemo(
-    () => transactions.filter((t) => t.status === "needs_review"),
+    () => transactions.filter((t) => t.status === "pending" || t.status === "needs_review"),
     [transactions]
   );
   const pendingReviewAmount = useMemo(
@@ -104,19 +105,21 @@ export function HomeScreen() {
     [pendingReviewItems]
   );
 
-  useEffect(() => {
-    const handleUrl = (url: string | null) => {
-      if (!url) return;
-      if (url.includes("pico://add") || url.includes("add")) {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        setShowAddModal(true);
+  useDeepLinking({
+    onEdit: (id) => {
+      const found = transactions.find((t) => t.id === id);
+      if (found) {
+        setEditingTransaction(found);
       }
-    };
-
-    Linking.getInitialURL().then(handleUrl).catch(() => undefined);
-    const sub = Linking.addEventListener("url", (event) => handleUrl(event.url));
-    return () => sub.remove();
-  }, []);
+    },
+    onReview: () => {
+      setShowReviewInbox(true);
+    },
+    onAdd: () => {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setShowAddModal(true);
+    },
+  });
 
   const dashboardTodaySpend = useMemo(() => {
     const now = new Date();
@@ -309,10 +312,12 @@ export function HomeScreen() {
               <View style={styles.reviewBannerLeft}>
                 <Ionicons name="notifications" size={18} color={colors.primary} />
                 <Text style={styles.reviewBannerText}>
-                  {pendingReviewItems.length} {pendingReviewItems.length === 1 ? "item" : "items"} to review
+                  {pendingReviewItems.length} {pendingReviewItems.length === 1 ? "payment" : "payments"} awaiting confirmation
                 </Text>
               </View>
-              <AmountText amount={pendingReviewAmount} size="small" color={colors.primary} />
+              <View style={styles.badgePill}>
+                <Text style={styles.badgeText}>{pendingReviewItems.length}</Text>
+              </View>
             </Pressable>
           )}
 
@@ -341,7 +346,9 @@ export function HomeScreen() {
             </View>
             <AmountText amount={totalSpent} size="display" color={colors.textPrimary} />
             <Text style={styles.heroFooter}>
-              {totalSpent === 0 && monthTransactions.length === 0
+              {pendingReviewItems.length > 0 && totalSpent === 0
+                ? `${pendingReviewItems.length} ${pendingReviewItems.length === 1 ? "payment" : "payments"} awaiting confirmation`
+                : totalSpent === 0 && monthTransactions.length === 0
                 ? `No spends logged for ${monthLabel}`
                 : lastMonthSpend === 0
                 ? `${monthLabel} • initial cycle`
@@ -592,6 +599,17 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bodyMedium,
     fontSize: 14,
     color: colors.primary,
+  },
+  badgePill: {
+    backgroundColor: colors.primary,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  badgeText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
+    color: colors.white,
   },
 
   heroCard: {

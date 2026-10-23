@@ -21,6 +21,7 @@ describe("Phase 1: Process Notification Integration Engine", () => {
   const testMutex = new TestMutex();
 
   const mockRepo = {
+    ensureMigrated: jest.fn(async () => {}),
     getAll: jest.fn(async () => savedTxs),
     upsert: jest.fn(async (tx: Transaction) => {
       savedTxs.push(tx);
@@ -43,7 +44,9 @@ describe("Phase 1: Process Notification Integration Engine", () => {
     merchantMemory: { getMap: async () => ({}) },
     notifier: { postPendingNotification: jest.fn(), cancelNotification: jest.fn() },
     logger: { log: jest.fn() },
-    ownPackageName: "com.moneyos.pico",
+    widgets: { updateTelemetry: jest.fn(async () => 0) },
+    events: { emitTransactionAdded: jest.fn() },
+    ownPackageName: "com.pico.app",
     isDebug: true,
   };
 
@@ -88,8 +91,8 @@ describe("Phase 1: Process Notification Integration Engine", () => {
 
   test("notification from MoneyOS's own package -> ignored to prevent self-loop", async () => {
     const payload = {
-      app: "MoneyOS",
-      packageName: "com.moneyos.pico",
+      app: "Pico",
+      packageName: "com.pico.app",
       title: "Payment Saved",
       text: "Saved ₹500 to Swiggy",
       postTime: 1700000000000,
@@ -100,7 +103,7 @@ describe("Phase 1: Process Notification Integration Engine", () => {
     expect(savedTxs).toHaveLength(0);
   });
 
-  test("low confidence / generic merchant -> routes to pending with reasons", async () => {
+  test("clean debit notification with uncategorized merchant -> routes to pending", async () => {
     const payload = {
       app: "SBI Banking",
       packageName: "com.sbi.upi",
@@ -113,6 +116,6 @@ describe("Phase 1: Process Notification Integration Engine", () => {
     await processNotification(mockDeps, payload);
     expect(savedTxs).toHaveLength(1);
     expect(savedTxs[0].status).toBe("pending");
-    expect(savedTxs[0].reasons).toContain("GENERIC_MERCHANT");
+    expect(savedTxs[0].categoryId).toBe("uncategorized");
   });
 });

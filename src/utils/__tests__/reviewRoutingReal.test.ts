@@ -1,7 +1,22 @@
 import { routeTransaction } from "../reviewRouting";
 
 describe("Phase 1: Real Review Routing Engine", () => {
-  test("HARD REASON: confidence < 0.8 forces pending with CONFIDENCE_TOO_LOW", () => {
+  test("0.9 confidence, uncategorized merchant, clear amount -> pending", () => {
+    const res = routeTransaction({
+      amount: 450,
+      merchant: "Unknown Store",
+      categoryId: "uncategorized",
+      confidence: 0.9,
+      amountAmbiguous: false,
+      isPossibleDuplicate: false,
+      merchantConfidence: "low",
+      isTrustedMerchant: false,
+    });
+
+    expect(res.status).toBe("pending");
+  });
+
+  test("0.7 confidence -> pending with CONFIDENCE_TOO_LOW reason", () => {
     const res = routeTransaction({
       amount: 450,
       merchant: "Zomato",
@@ -16,7 +31,7 @@ describe("Phase 1: Real Review Routing Engine", () => {
     expect(res.reasons).toContain("CONFIDENCE_TOO_LOW");
   });
 
-  test("HARD REASON: amountAmbiguous forces pending with AMOUNT_AMBIGUOUS", () => {
+  test("ambiguous amount -> pending with AMOUNT_AMBIGUOUS reason", () => {
     const res = routeTransaction({
       amount: 450,
       merchant: "Swiggy",
@@ -31,7 +46,7 @@ describe("Phase 1: Real Review Routing Engine", () => {
     expect(res.reasons).toContain("AMOUNT_AMBIGUOUS");
   });
 
-  test("HARD REASON: isPossibleDuplicate forces pending with POSSIBLE_DUPLICATE", () => {
+  test("possible duplicate -> pending with POSSIBLE_DUPLICATE reason", () => {
     const res = routeTransaction({
       amount: 450,
       merchant: "Swiggy",
@@ -46,40 +61,7 @@ describe("Phase 1: Real Review Routing Engine", () => {
     expect(res.reasons).toContain("POSSIBLE_DUPLICATE");
   });
 
-  test("SOFT REASON: generic merchant or unknown category creates pending UNLESS trusted memory hit", () => {
-    // Unknown category without trusted memory
-    const res1 = routeTransaction({
-      amount: 450,
-      merchant: "Unknown Store",
-      categoryId: "uncategorized",
-      confidence: 0.9,
-      amountAmbiguous: false,
-      isPossibleDuplicate: false,
-      merchantConfidence: "low",
-      isTrustedMerchant: false,
-    });
-
-    expect(res1.status).toBe("pending");
-    expect(res1.reasons).toContain("GENERIC_MERCHANT");
-    expect(res1.reasons).toContain("UNKNOWN_CATEGORY");
-
-    // Cleared by trusted merchant memory hit
-    const res2 = routeTransaction({
-      amount: 450,
-      merchant: "Unknown Store",
-      categoryId: "food",
-      confidence: 0.9,
-      amountAmbiguous: false,
-      isPossibleDuplicate: false,
-      merchantConfidence: "low",
-      isTrustedMerchant: true, // Trusted memory hit
-    });
-
-    expect(res2.status).toBe("confirmed");
-    expect(res2.reasons).toHaveLength(0);
-  });
-
-  test("CLEAN PARSE: high confidence, non-generic merchant, non-ambiguous -> confirmed", () => {
+  test("CLEAN PARSE: high confidence, non-generic merchant, non-ambiguous -> pending with no warning reasons", () => {
     const res = routeTransaction({
       amount: 450,
       merchant: "Starbucks",
@@ -91,7 +73,7 @@ describe("Phase 1: Real Review Routing Engine", () => {
       isTrustedMerchant: false,
     });
 
-    expect(res.status).toBe("confirmed");
+    expect(res.status).toBe("pending");
     expect(res.reasons).toHaveLength(0);
   });
 });

@@ -1,6 +1,6 @@
 import { applyRefundToMatchingTransaction } from "../refunds";
 import { Transaction } from "@/state/transactionRepository";
-import { ParsedRefund } from "../notificationParser";
+import { ParsedRefund, parseRefund } from "../notificationParser";
 
 describe("Phase 5: Refund and Reversal Matching", () => {
   const baseTx: Transaction = {
@@ -22,12 +22,69 @@ describe("Phase 5: Refund and Reversal Matching", () => {
       merchant: "Zomato",
       timestamp: new Date().toISOString(),
       paymentApp: "com.phonepe.app",
+      rawHash: "hash-123",
     };
 
-    const updated = applyRefundToMatchingTransaction([baseTx], refund);
-    expect(updated).not.toBeNull();
-    expect(updated?.id).toBe("tx-100");
-    expect(updated?.refundedAmount).toBe(450);
+    const result = applyRefundToMatchingTransaction([baseTx], refund);
+    expect(result).not.toBeNull();
+    expect(result?.updatedTx?.id).toBe("tx-100");
+    expect(result?.updatedTx?.refundedAmount).toBe(450);
+  });
+
+  test("a repeated refund applies once", () => {
+    const refund: ParsedRefund = {
+      amount: 450,
+      merchant: "Zomato",
+      timestamp: new Date().toISOString(),
+      paymentApp: "com.phonepe.app",
+      rawHash: "hash-repeat-1",
+    };
+
+    const firstPass = applyRefundToMatchingTransaction([baseTx], refund);
+    expect(firstPass?.updatedTx?.refundedAmount).toBe(450);
+
+    const updatedTxList = [firstPass!.updatedTx!];
+    const secondPass = applyRefundToMatchingTransaction(updatedTxList, refund);
+    // Second pass detects duplicate refund hash and does NOT add 450 again
+    expect(secondPass?.alreadyApplied).toBe(true);
+    expect(secondPass?.updatedTx?.refundedAmount).toBe(450);
+  });
+
+  test("two same-value purchases create a review item and are not auto-applied", () => {
+    const tx1: Transaction = { ...baseTx, id: "tx-val-1", amount: 500 };
+    const tx2: Transaction = { ...baseTx, id: "tx-val-2", amount: 500 };
+
+    const refund: ParsedRefund = {
+      amount: 500,
+      merchant: "Zomato",
+      timestamp: new Date().toISOString(),
+      paymentApp: "com.phonepe.app",
+    };
+
+    const result = applyRefundToMatchingTransaction([tx1, tx2], refund);
+    expect(result?.ambiguous).toBe(true);
+    expect(result?.updatedTx).toBeUndefined();
+  });
+
+  test("a refund against a pending charge links", () => {
+    const pendingTx: Transaction = { ...baseTx, id: "tx-pending-1", status: "pending" };
+
+    const refund: ParsedRefund = {
+      amount: 300,
+      merchant: "Zomato",
+      timestamp: new Date().toISOString(),
+      paymentApp: "com.phonepe.app",
+    };
+
+    const result = applyRefundToMatchingTransaction([pendingTx], refund);
+    expect(result?.updatedTx?.id).toBe("tx-pending-1");
+    expect(result?.updatedTx?.refundedAmount).toBe(300);
+  });
+
+  test("cashback is not a refund", () => {
+    const text = "Cashback of Rs 50 credited for your PhonePe transaction";
+    const refund = parseRefund(text, "PhonePe");
+    expect(refund).toBeNull();
   });
 
   test("ignores refund if no matching transaction is found", () => {
@@ -38,8 +95,8 @@ describe("Phase 5: Refund and Reversal Matching", () => {
       paymentApp: "com.phonepe.app",
     };
 
-    const updated = applyRefundToMatchingTransaction([baseTx], refund);
-    expect(updated).toBeNull();
+    const result = applyRefundToMatchingTransaction([baseTx], refund);
+    expect(result).toBeNull();
   });
 
   test("ignores refund if refund amount exceeds available net amount", () => {
@@ -50,8 +107,8 @@ describe("Phase 5: Refund and Reversal Matching", () => {
       paymentApp: "com.phonepe.app",
     };
 
-    const updated = applyRefundToMatchingTransaction([baseTx], refund);
-    expect(updated).toBeNull();
+    const result = applyRefundToMatchingTransaction([baseTx], refund);
+    expect(result).toBeNull();
   });
 
   test("ignores transaction older than 30 days", () => {
@@ -70,7 +127,7 @@ describe("Phase 5: Refund and Reversal Matching", () => {
       paymentApp: "com.phonepe.app",
     };
 
-    const updated = applyRefundToMatchingTransaction([oldTx], refund);
-    expect(updated).toBeNull();
+    const result = applyRefundToMatchingTransaction([oldTx], refund);
+    expect(result).toBeNull();
   });
 });

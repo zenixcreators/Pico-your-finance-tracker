@@ -19,6 +19,7 @@ import { useMoneyStore } from "@/state/MoneyStore";
 import { colors } from "@/theme/colors";
 import { radius, spacing } from "@/theme/spacing";
 import { fontFamily } from "@/theme/typography";
+import { requestPostNotificationPermission } from "@/utils/permissionUtils";
 import {
   getSavedOnboardingStep,
   saveOnboardingStep,
@@ -42,7 +43,7 @@ type OnboardingShellProps = {
 export function OnboardingShell({ onFinishOnboarding }: OnboardingShellProps) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
-  const { settings, checkNotificationPermission } = useMoneyStore();
+  const { settings, checkNotificationPermission, requestPermissions } = useMoneyStore();
 
   const [step, setStep] = useState<number>(1);
   const [budgetString, setBudgetString] = useState<string>(
@@ -89,6 +90,14 @@ export function OnboardingShell({ onFinishOnboarding }: OnboardingShellProps) {
     const numericBudget = parseInt(budgetString.replace(/[^\d]/g, ""), 10) || 0;
     // Keep userName unchanged
     onFinishOnboarding(settings.userName || "User", numericBudget, openAddExpense);
+  };
+
+  const handleAllowPermissions = async () => {
+    await requestPostNotificationPermission().catch(() => undefined);
+    await requestPermissions().catch(() => undefined);
+    const status = await checkNotificationPermission();
+    setIsAutoCaptureOn(status === "authorized");
+    setStep(5);
   };
 
   const handleHeroTap = () => {
@@ -202,7 +211,7 @@ export function OnboardingShell({ onFinishOnboarding }: OnboardingShellProps) {
 
             {step === 4 && (
               <Screen4Permissions
-                onAllow={() => setStep(5)}
+                onAllow={handleAllowPermissions}
                 onNotNow={() => setStep(5)}
                 permissionGranted={isAutoCaptureOn}
                 replayTrigger={replayTrigger}

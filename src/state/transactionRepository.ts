@@ -23,6 +23,7 @@ export type Transaction = {
   possibleDuplicateOf?: string;
   rawHash?: string;
   refundedAmount?: number;
+  appliedRefundHashes?: string[];
   parsedSource?: string;
   createdAt?: string;
   resolvedAt?: string;
@@ -40,7 +41,7 @@ export interface ITransactionRepository {
   bulkUpsert(txs: Transaction[]): Promise<Transaction[]>;
   ingest(
     deliveryKey: string,
-    builder: () => Promise<Transaction | null>
+    builder: (existingTxs?: Transaction[]) => Promise<Transaction | null>
   ): Promise<Transaction | null>;
   mutateStatus(
     id: string,
@@ -141,14 +142,16 @@ class TransactionRepositoryImpl implements ITransactionRepository {
   private listeners = new Set<TransactionListener>();
 
   async ensureMigrated(): Promise<void> {
-    return this.mutex.run(async () => {
-      await migratePlaintextPinFromStorage();
+    const isMigrated = await AsyncStorage.getItem(MIGRATED_KEY);
+    if (isMigrated === "true") {
+      return;
+    }
 
-      const isMigrated = await AsyncStorage.getItem(MIGRATED_KEY);
-      if (isMigrated === "true") {
-        await scrubExistingBackups();
-        return;
-      }
+    return this.mutex.run(async () => {
+      const doubleCheck = await AsyncStorage.getItem(MIGRATED_KEY);
+      if (doubleCheck === "true") return;
+
+      await migratePlaintextPinFromStorage().catch(() => undefined);
 
       const rawLegacy = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
       if (rawLegacy) {
@@ -156,7 +159,7 @@ class TransactionRepositoryImpl implements ITransactionRepository {
           const parsed = safeJsonParse(rawLegacy, {} as any);
 
           const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-          await AsyncStorage.setItem(`${LEGACY_STORAGE_KEY}:backup:${timestamp}`, JSON.stringify(parsed));
+          await AsyncStorage.setItem(`${LEGACY_STORAGE_KEY}:backup:${timestamp}`, JSON.stringify(parsed)).catch(() => undefined);
 
           if (parsed && Array.isArray(parsed.transactions)) {
             const rawV2 = await AsyncStorage.getItem(TX_STORAGE_KEY);
@@ -203,8 +206,8 @@ class TransactionRepositoryImpl implements ITransactionRepository {
         }
       }
 
-      await scrubExistingBackups();
       await AsyncStorage.setItem(MIGRATED_KEY, "true");
+      scrubExistingBackups().catch(() => undefined);
     });
   }
 
@@ -263,7 +266,7 @@ class TransactionRepositoryImpl implements ITransactionRepository {
 
   async ingest(
     deliveryKey: string,
-    builder: () => Promise<Transaction | null>
+    builder: (existingTxs?: Transaction[]) => Promise<Transaction | null>
   ): Promise<Transaction | null> {
     return this.mutex.run(async () => {
       const raw = await AsyncStorage.getItem(TX_STORAGE_KEY);
@@ -278,7 +281,12 @@ class TransactionRepositoryImpl implements ITransactionRepository {
         return existing; // Idempotent no-op
       }
 
-      const created = await builder();
+      const normalizedList = list.map((t) => ({
+        ...t,
+        status: normalizeStatus(t.status),
+      }));
+
+      const created = await builder(normalizedList);
       if (!created) return null;
 
       const updatedCreated: Transaction = {

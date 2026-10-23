@@ -125,7 +125,7 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
           {isDiscarded ? (
             <Pressable
               onPress={() => handleRestore(item)}
-              android_ripple={{ color: "rgba(26, 115, 232, 0.12)" }}
+              android_ripple={{ color: colors.rippleBlue }}
               style={styles.restoreBtn}
             >
               <Ionicons name="refresh-outline" size={16} color={colors.primary} />
@@ -135,7 +135,7 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
             <>
               <Pressable
                 onPress={() => handleDiscard(item)}
-                android_ripple={{ color: "rgba(217, 48, 37, 0.12)" }}
+                android_ripple={{ color: colors.rippleRed }}
                 style={styles.dismissBtn}
               >
                 <Text style={styles.dismissBtnText}>Discard</Text>
@@ -143,7 +143,7 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
 
               <Pressable
                 onPress={() => setEditingTransaction(item)}
-                android_ripple={{ color: "rgba(26, 115, 232, 0.12)" }}
+                android_ripple={{ color: colors.rippleBlue }}
                 style={styles.editBtn}
               >
                 <Text style={styles.editBtnText}>Edit</Text>
@@ -151,7 +151,7 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
 
               <Pressable
                 onPress={() => handleConfirm(item)}
-                android_ripple={{ color: "rgba(255, 255, 255, 0.2)" }}
+                android_ripple={{ color: colors.rippleWhite }}
                 style={styles.confirmBtn}
               >
                 <Ionicons name="checkmark" size={16} color={colors.white} />
@@ -371,7 +371,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: "rgba(24, 128, 56, 0.12)",
+    backgroundColor: colors.positiveContainer,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: radius.xs,

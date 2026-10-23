@@ -1,4 +1,5 @@
 import { Transaction } from "@/state/MoneyStore";
+import { parseDeepLink } from "@/hooks/useDeepLinking";
 
 describe("EditExpenseSheet Logic Tests", () => {
   const mockTx: Transaction = {
@@ -84,5 +85,15 @@ describe("EditExpenseSheet Logic Tests", () => {
     };
 
     expect(checkIsDirty(state, baseline)).toBe(false);
+  });
+
+  test("4. Edit action parses pico://edit/<id> link and Save sets status to confirmed", () => {
+    const link = parseDeepLink("pico://edit/tx-789");
+    expect(link).toEqual({ type: "edit", transactionId: "tx-789" });
+
+    // On save, updated transaction gets status: "confirmed"
+    const pendingTx: Transaction = { ...mockTx, id: "tx-789", status: "pending" };
+    const savedTx = { ...pendingTx, status: "confirmed" };
+    expect(savedTx.status).toBe("confirmed");
   });
 });

@@ -71,4 +71,34 @@ describe("Notification Parser (Phase 2)", () => {
       expect(salary).toBeNull();
     });
   });
+
+  describe("Parser Rules (Item 4)", () => {
+    test("amount tied to debit verb when balance is present", () => {
+      const text = "Your available balance is Rs 5,000. Rs 250 debited at Swiggy.";
+      const parsed = parseNotification(text, "PhonePe");
+      expect(parsed).not.toBeNull();
+      expect(parsed?.amount).toBe(250); // Tied to 'debited', not balance 5000
+    });
+
+    test("fees, balances, and titles with amounts", () => {
+      const text = "Paid Rs 500 to Starbucks. Convenience fee Rs 10 charged.";
+      const parsed = parseNotification(text, "PhonePe");
+      expect(parsed).not.toBeNull();
+      expect(parsed?.amount).toBe(500); // Main debit amount, not fee 10
+    });
+
+    test("payment mentioning cashback extracts payment amount", () => {
+      const text = "Paid Rs 600 to Zomato. Earned Rs 30 cashback.";
+      const parsed = parseNotification(text, "PhonePe");
+      expect(parsed).not.toBeNull();
+      expect(parsed?.amount).toBe(600); // Outgoing payment amount
+    });
+
+    test("ambiguity sets amountAmbiguous to true", () => {
+      const text = "Paid Rs 300 or Rs 500 to Swiggy";
+      const parsed = parseNotification(text, "PhonePe");
+      expect(parsed).not.toBeNull();
+      expect(parsed?.amountAmbiguous).toBe(true);
+    });
+  });
 });

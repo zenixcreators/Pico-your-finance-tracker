@@ -23,7 +23,8 @@
       "permissions": [
         "VIBRATE",
         "android.permission.USE_BIOMETRIC",
-        "android.permission.USE_FINGERPRINT"
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.POST_NOTIFICATIONS"
       ]
     },
     "plugins": [
@@ -33,6 +34,7 @@
       "./withAndroidClearBackup.js",
       "./withNativeLogging.js",
       "./withAndroidWidgets.js",
+      "./plugins/withNotifeeRepo.js",
       "expo-secure-store"
     ],
     "extra": {

@@ -16,9 +16,10 @@ describe("Phase 1: Source Gating & App Allowlist/Denylist", () => {
     expect(isPackageAllowed("com.facebook.katana")).toBe(false);
   });
 
-  test("ignores MoneyOS's own package to prevent self-capture loops", () => {
-    expect(isOwnAppPackage("com.moneyos.pico")).toBe(true);
-    expect(isOwnAppPackage("com.phonepe.app")).toBe(false);
+  test("ignores MoneyOS's own package (com.pico.app) to prevent self-capture loops", () => {
+    expect(isOwnAppPackage("com.pico.app", "com.pico.app")).toBe(true);
+    expect(isOwnAppPackage("com.phonepe.app", "com.pico.app")).toBe(false);
+    expect(isOwnAppPackage("com.example.picobank", "com.pico.app")).toBe(false); // Does NOT ignore substring
   });
 
   test("allows com.android.shell ONLY in debug/__DEV__ build", () => {

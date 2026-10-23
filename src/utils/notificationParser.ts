@@ -17,6 +17,7 @@ export type ParsedRefund = {
   merchant: string;
   timestamp: string;
   paymentApp: string;
+  rawHash?: string;
 };
 
 export type TransactionLike = {
@@ -202,6 +203,19 @@ export function normalizeMerchantForComparison(value: string | undefined | null)
     .trim();
 }
 
+export function computeRawHash(rawText: string): string {
+  if (!rawText) return "";
+  const norm = rawText.toLowerCase().replace(/\s+/g, "").trim();
+
+  let hash = 0;
+  for (let i = 0; i < norm.length; i++) {
+    const char = norm.charCodeAt(i);
+    hash = (hash << 5) - hash + char;
+    hash |= 0;
+  }
+  return `hash_${Math.abs(hash)}`;
+}
+
 export function isDuplicateParsedTransaction(
   transactions: TransactionLike[],
   parsed: ParsedTransaction,
@@ -290,50 +304,71 @@ function extractMerchant(text: string, sourceType: NotificationSourceType): { me
   return { merchant: GENERIC_MERCHANT_BY_SOURCE[sourceType], confidence: "low" };
 }
 
-function parseAmount(text: string, sourceType: NotificationSourceType = "unknown"): { amount: number | null; count: number } {
-  // Ignore amounts explicitly labelled balance
-  const textWithoutBalance = text.replace(/(?:avl\s*bal|available\s*balance|bal|balance|limit|limit\s*left)\s*[:.-]?\s*(?:₹|rs\.?|inr)?\s*[\d,]+(?:\.\d{1,2})?/gi, "");
+function parseAmount(text: string, sourceType: NotificationSourceType = "unknown"): { amount: number | null; count: number; ambiguous: boolean } {
+  // Ignore amounts explicitly labelled balance, fee, limit, or cashback
+  const cleanText = text.replace(/(?:avl\s*bal|available\s*balance|bal|balance|limit|limit\s*left|cashback|convenience\s*fee|fee)\s*(?:is|of|[:.-])?\s*(?:₹|rs\.?|inr)?\s*[\d,]+(?:\.\d{1,2})?/gi, "");
 
-  const matches = Array.from(textWithoutBalance.matchAll(MONEY_AMOUNT_REGEX));
-  const amounts: number[] = [];
+  const matches = Array.from(cleanText.matchAll(MONEY_AMOUNT_REGEX));
+  const candidateAmounts: { amount: number; index: number; isDebitTied: boolean }[] = [];
+
+  const DEBIT_PROXIMITY_REGEX = /(?:debited|debit|spent|paid|sent|transferred|transfer|purchase|withdrawn|auto-?debit|payment|txn\s+of)\s*[:.-]?\s*(?:₹|rs\.?|inr)?\s*[\d,]+|[\d,]+\s*(?:debited|spent|paid|sent|transferred|withdrawn)/gi;
+  const debitMatches = Array.from(cleanText.matchAll(DEBIT_PROXIMITY_REGEX));
 
   for (const match of matches) {
     if (match[1]) {
       const raw = match[1].replace(/,/g, "");
       const val = parseFloat(raw);
       if (!isNaN(val) && val > 0) {
-        amounts.push(val);
+        const index = match.index || 0;
+        const isDebitTied = debitMatches.some((m) => {
+          const mIdx = m.index || 0;
+          return Math.abs(index - mIdx) < 50;
+        });
+        candidateAmounts.push({ amount: val, index, isDebitTied });
       }
     }
   }
 
-  if (amounts.length === 0 && sourceType === "manual") {
+  if (candidateAmounts.length === 0 && sourceType === "manual") {
     const manualMatch = text.match(AMOUNT_ONLY_REGEX);
     if (manualMatch?.[1]) {
       const val = parseFloat(manualMatch[1].replace(/,/g, ""));
-      if (!isNaN(val) && val > 0) return { amount: val, count: 1 };
+      if (!isNaN(val) && val > 0) return { amount: val, count: 1, ambiguous: false };
     }
   }
 
-  if (amounts.length === 0) return { amount: null, count: 0 };
+  if (candidateAmounts.length === 0) return { amount: null, count: 0, ambiguous: false };
 
-  // Return the first valid amount matching debit
-  return { amount: amounts[0], count: amounts.length };
+  // Prioritize debit-tied amounts
+  const tiedAmounts = candidateAmounts.filter((c) => c.isDebitTied);
+  if (tiedAmounts.length > 0) {
+    const uniqueTied = Array.from(new Set(tiedAmounts.map((a) => a.amount)));
+    const chosen = tiedAmounts[0].amount;
+    const ambiguous = uniqueTied.length > 1;
+    return { amount: chosen, count: candidateAmounts.length, ambiguous };
+  }
+
+  const uniqueAmounts = Array.from(new Set(candidateAmounts.map((a) => a.amount)));
+  const chosen = candidateAmounts[0].amount;
+  const ambiguous = uniqueAmounts.length > 1;
+  return { amount: chosen, count: candidateAmounts.length, ambiguous };
 }
 
 function shouldRejectText(text: string, sourceType: NotificationSourceType): boolean {
   if (!text.trim()) return true;
 
-  // ALWAYS reject credited / incoming / deposited / reversal / cashback text
-  if (INCOMING_OR_REVERSAL_WORDS.test(text)) return true;
-
   if (CHAT_GROUP_SUMMARY.test(text)) return true;
-
-  // Real OTP rejection
   if (REAL_OTP_CONTEXT.test(text)) return true;
 
+  if (hasOutgoingPaymentIntent(text)) {
+    if (/\b(refund|reversal|reversed|salary|loan disbursed)\b/i.test(text) && !/\b(debited|spent|paid|sent|transferred)\b/i.test(text)) {
+      return true;
+    }
+  } else {
+    if (INCOMING_OR_REVERSAL_WORDS.test(text)) return true;
+  }
+
   if (sourceType !== "manual") {
-    // Statement or mandate rejection ONLY when no debit verb is present
     if (/\b(statement|mini\s*statement|mandate|autopay\s*request|collect\s*request)\b/i.test(text)) {
       if (!hasOutgoingPaymentIntent(text)) return true;
     }
@@ -356,16 +391,16 @@ export function parseNotification(text: string, appName: string): ParsedTransact
 
   if (shouldRejectText(normalizedText, sourceType)) return null;
 
-  const { amount, count: amountCount } = parseAmount(normalizedText, sourceType);
+  const { amount, count: amountCount, ambiguous } = parseAmount(normalizedText, sourceType);
   if (!amount) return null;
 
   const merchantResult = extractMerchant(normalizedText, sourceType);
 
-  // Calculate numeric confidence score (0 to 1)
   let confidenceScore = 0.9;
   if (merchantResult.confidence === "low") confidenceScore -= 0.35;
   if (sourceType === "unknown") confidenceScore -= 0.25;
   if (amountCount > 1) confidenceScore -= 0.15;
+  if (ambiguous) confidenceScore -= 0.25;
   if (normalizedText.length < 25) confidenceScore -= 0.1;
 
   confidenceScore = Math.max(0.1, Math.min(1.0, confidenceScore));
@@ -376,7 +411,8 @@ export function parseNotification(text: string, appName: string): ParsedTransact
     paymentApp: appName,
     sourceType,
     merchantConfidence: merchantResult.confidence,
-    confidence: confidenceScore
+    confidence: confidenceScore,
+    amountAmbiguous: ambiguous,
   };
 }
 
@@ -384,9 +420,12 @@ export function parseRefund(text: string, appName: string): ParsedRefund | null 
   const normalizedText = text.replace(/\s+/g, " ").trim();
   if (!normalizedText) return null;
 
-  // Strictly check for refund / reversal keywords, NOT cashback or salary
+  // Cashback is NOT a refund
+  if (/\bcashback\b/i.test(normalizedText)) return null;
+
+  // Strictly check for refund / reversal keywords, NOT salary/credit
   if (!/\b(refund|reversal|reversed)\b/i.test(normalizedText)) return null;
-  if (/\b(cashback|salary|credited|credit)\b/i.test(normalizedText) && !/\b(refund|reversal|reversed)\b/i.test(normalizedText)) {
+  if (/\b(salary|credited|credit)\b/i.test(normalizedText) && !/\b(refund|reversal|reversed)\b/i.test(normalizedText)) {
     return null;
   }
 
@@ -400,6 +439,7 @@ export function parseRefund(text: string, appName: string): ParsedRefund | null 
     amount,
     merchant: merchantResult.merchant,
     timestamp: new Date().toISOString(),
-    paymentApp: appName
+    paymentApp: appName,
+    rawHash: computeRawHash(normalizedText),
   };
 }

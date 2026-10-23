@@ -1,25 +1,37 @@
+import { DeviceEventEmitter } from "react-native";
 import notifee, {
   AndroidImportance,
   AndroidGroupAlertBehavior,
   EventType,
-} from "@notifee/react-native";
+} from "./notifeeSafe";
 import { Transaction, transactionRepository } from "@/state/transactionRepository";
 import { recordMerchantUsage } from "@/state/merchantMemory";
 import { pushWidgetPayload } from "@/widgets/pushWidgetPayload";
+import { APP_SCHEME } from "@/config/appIdentity";
 
-export const CHANNEL_PENDING = "pending_payments";
+export const CHANNEL_PENDING = "pico_pending_v2";
 export const CHANNEL_SUMMARY = "payment_summary";
 export const CHANNEL_UNDO = "undo_notifications";
 export const GROUP_KEY_PENDING = "com.moneyos.pico.PENDING_GROUP";
 export const MAX_ACTIVE_PENDING_NOTIFICATIONS = 40;
 
 export async function initNotificationChannels(): Promise<void> {
+  if (__DEV__) console.log("[Notifier] channels start");
+
+  try {
+    await notifee.deleteChannel("pending_payments");
+  } catch {
+    // ignore if old channel does not exist
+  }
+
   try {
     await notifee.createChannel({
       id: CHANNEL_PENDING,
       name: "Pending payments",
       importance: AndroidImportance.HIGH,
       sound: "default",
+      vibration: true,
+      vibrationPattern: [300, 500],
     });
 
     await notifee.createChannel({
@@ -33,8 +45,10 @@ export async function initNotificationChannels(): Promise<void> {
       name: "Undo",
       importance: AndroidImportance.LOW,
     });
+
+    if (__DEV__) console.log("[Notifier] channels done");
   } catch (e) {
-    console.error("Failed to create notification channels:", e);
+    if (__DEV__) console.warn("[Notifier] Failed to create notification channels:", String(e));
   }
 }
 
@@ -60,57 +74,59 @@ export function formatRupeeAmount(amount: number): string {
 }
 
 export async function postPendingPaymentNotification(tx: Transaction): Promise<void> {
+  if (__DEV__) console.log("[Notifier] postPendingPaymentNotification called");
   await initNotificationChannels();
 
   const formattedAmount = formatRupeeAmount(tx.amount);
-  const timeStr = new Date(tx.timestamp).toLocaleTimeString("en-IN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
-
-  const tagText = tx.reasons?.includes("CONFIDENCE_TOO_LOW")
-    ? " · Check payee"
-    : tx.reasons?.includes("AMOUNT_AMBIGUOUS")
-    ? " · Check amount"
-    : "";
+  const merchantClean = tx.merchant || "Payment";
 
   const notifId = `pending_${tx.id}`;
 
-  await notifee.displayNotification({
-    id: notifId,
-    title: `${formattedAmount} to ${tx.merchant}`,
-    body: `${tx.paymentApp || "Payment"} · ${timeStr}${tagText}`,
-    android: {
-      channelId: CHANNEL_PENDING,
-      groupId: GROUP_KEY_PENDING,
-      ongoing: true,
-      autoCancel: false,
-      color: "#1A73E8",
-      actions: [
-        {
-          title: "Confirm",
-          pressAction: { id: "confirm" },
+  if (__DEV__) console.log("[Notifier] displayNotification start");
+  try {
+    await notifee.displayNotification({
+      id: notifId,
+      title: `Detected ${formattedAmount}`,
+      body: `${merchantClean} · tap to confirm`,
+      android: {
+        channelId: CHANNEL_PENDING,
+        groupId: GROUP_KEY_PENDING,
+        ongoing: true,
+        autoCancel: false,
+        color: "#1A73E8",
+        pressAction: {
+          id: "default",
+          launchActivity: "default",
         },
-        {
-          title: "Edit",
-          pressAction: {
-            id: "edit",
-            launchActivity: "default",
-            mainComponent: "main",
+        actions: [
+          {
+            title: "Confirm",
+            pressAction: { id: "confirm" },
           },
-        },
-        {
-          title: "Discard",
-          pressAction: { id: "discard" },
-        },
-      ],
-    },
-    data: {
-      transactionId: tx.id,
-      deepLink: `moneyos://edit/${tx.id}`,
-    },
-  });
+          {
+            title: "Edit",
+            pressAction: {
+              id: "edit",
+              launchActivity: "default",
+              mainComponent: "main",
+            },
+          },
+          {
+            title: "Discard",
+            pressAction: { id: "discard" },
+          },
+        ],
+      },
+      data: {
+        transactionId: tx.id,
+        deepLink: `${APP_SCHEME}://edit/${tx.id}`,
+      },
+    });
+    if (__DEV__) console.log("[Notifier] displayNotification success");
+  } catch (e) {
+    if (__DEV__) console.warn("[Notifier] displayNotification error:", String(e));
+    throw e;
+  }
 
   await updateSummaryNotification();
 }
@@ -155,7 +171,7 @@ export async function updateSummaryNotification(): Promise<void> {
       ],
     },
     data: {
-      deepLink: "moneyos://review",
+      deepLink: `${APP_SCHEME}://review`,
     },
   });
 }
@@ -179,9 +195,16 @@ export async function handleNotificationAction(actionId: string, transactionId?:
     const txs = await transactionRepository.getAll();
     const tx = txs.find((t) => t.id === transactionId);
     if (tx) {
+      if (tx.status === "confirmed") {
+        return;
+      }
       await transactionRepository.mutateStatus(transactionId, "confirmed", "notification");
-      if (tx.merchant && tx.categoryId) {
-        await recordMerchantUsage(tx.merchant, tx.categoryId, tx.paymentApp);
+      const updatedTx = (await transactionRepository.getAll()).find((t) => t.id === transactionId);
+      if (updatedTx) {
+        if (updatedTx.merchant && updatedTx.categoryId) {
+          await recordMerchantUsage(updatedTx.merchant, updatedTx.categoryId, updatedTx.paymentApp);
+        }
+        DeviceEventEmitter.emit("pico:transactionAdded", updatedTx);
       }
       await notifee.cancelNotification(`pending_${transactionId}`);
       await updateSummaryNotification();

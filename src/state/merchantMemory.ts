@@ -13,27 +13,14 @@ export type MerchantMemoryEntry = {
 
 export type MerchantMemoryMap = Record<string, MerchantMemoryEntry>;
 
-class PromiseMutex {
-  private queue: Promise<any> = Promise.resolve();
-  run<T>(task: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(() => task(), () => task());
-    this.queue = next.then(() => {}, () => {});
-    return next;
-  }
-}
-
-const memoryMutex = new PromiseMutex();
-
 export async function getMerchantMemoryMap(): Promise<MerchantMemoryMap> {
-  return memoryMutex.run(async () => {
+  try {
     const raw = await AsyncStorage.getItem(MEMORY_KEY);
     if (!raw) return {};
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return {};
-    }
-  });
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
 }
 
 export async function getMerchantMemory(merchant: string): Promise<MerchantMemoryEntry | null> {
@@ -51,10 +38,8 @@ export async function recordMerchantUsage(
   const norm = normalizeMerchantForComparison(merchant);
   if (!norm || !categoryId) return null;
 
-  return memoryMutex.run(async () => {
-    const raw = await AsyncStorage.getItem(MEMORY_KEY);
-    const map: MerchantMemoryMap = raw ? JSON.parse(raw) : {};
-
+  try {
+    const map = await getMerchantMemoryMap();
     const existing = map[norm];
     const newEntry: MerchantMemoryEntry = {
       categoryId,
@@ -66,14 +51,14 @@ export async function recordMerchantUsage(
     map[norm] = newEntry;
     await AsyncStorage.setItem(MEMORY_KEY, JSON.stringify(map));
     return newEntry;
-  });
+  } catch {
+    return null;
+  }
 }
 
 export async function removeCategoryFromMemory(categoryId: string): Promise<void> {
-  return memoryMutex.run(async () => {
-    const raw = await AsyncStorage.getItem(MEMORY_KEY);
-    if (!raw) return;
-    const map: MerchantMemoryMap = JSON.parse(raw);
+  try {
+    const map = await getMerchantMemoryMap();
     let changed = false;
 
     for (const [key, entry] of Object.entries(map)) {
@@ -86,7 +71,9 @@ export async function removeCategoryFromMemory(categoryId: string): Promise<void
     if (changed) {
       await AsyncStorage.setItem(MEMORY_KEY, JSON.stringify(map));
     }
-  });
+  } catch {
+    // Ignore memory cleanup errors
+  }
 }
 
 const KEYWORD_GROUPS: Record<string, string[]> = {
@@ -139,7 +126,7 @@ export function resolveCategoryForMerchant(
     if (matched) return matched.id;
   }
 
-  // 3. Fallback to uncategorized
+  // 3. Fallback to uncategorized -- never fallback to categories[0]
   const uncategorized = categories.find((c) => c.id === "uncategorized" || c.name.toLowerCase() === "other");
-  return uncategorized ? uncategorized.id : (categories[0]?.id || "uncategorized");
+  return uncategorized ? uncategorized.id : "uncategorized";
 }

@@ -32,6 +32,17 @@ export const colors = {
   progressWarning: "#F9AB00",
   progressDanger: "#D93025",
 
+  // Scrims, Overlays & Ripples
+  scrim40: "rgba(0, 0, 0, 0.4)",
+  scrim32: "rgba(0, 0, 0, 0.32)",
+  rippleWhite: "rgba(255, 255, 255, 0.2)",
+  rippleBlue: "rgba(26, 115, 232, 0.12)",
+  rippleRed: "rgba(217, 48, 37, 0.12)",
+  positiveContainer: "rgba(24, 128, 56, 0.12)",
+  shadow: "#000000",
+  darkTextLink: "#8AB4F8",
+  borderVariant: "#C4C7C5",
+
   // Legacy Mappings for Backwards Compatibility
   accent: "#1A73E8",
   brand: "#1A73E8",

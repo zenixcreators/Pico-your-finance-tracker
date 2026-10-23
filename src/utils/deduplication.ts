@@ -1,4 +1,4 @@
-import { normalizeMerchantForComparison, ParsedTransaction, TransactionLike } from "./notificationParser";
+import { normalizeMerchantForComparison, ParsedTransaction, TransactionLike, computeRawHash } from "./notificationParser";
 import * as Crypto from "expo-crypto";
 
 export type DuplicateCheckResult = {
@@ -15,19 +15,7 @@ export function isGenericMerchant(merchant: string): boolean {
   return !norm || GENERIC_MERCHANTS.has(norm);
 }
 
-export function computeRawHash(rawText: string): string {
-  if (!rawText) return "";
-  const norm = rawText.toLowerCase().replace(/\s+/g, "").trim();
-
-  // Simple, fast deterministic string hash for rawHash
-  let hash = 0;
-  for (let i = 0; i < norm.length; i++) {
-    const char = norm.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash |= 0;
-  }
-  return `hash_${Math.abs(hash)}`;
-}
+export { computeRawHash };
 
 export function checkDuplicateStatus(
   existingTransactions: (TransactionLike & { id?: string; rawHash?: string; status?: string })[],
