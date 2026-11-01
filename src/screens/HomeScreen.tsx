@@ -3,7 +3,9 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View, Linking } from "r
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import { useNavigation } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
+import Animated, { useReducedMotion } from "react-native-reanimated";
+import { getSectionEntering } from "@/animations/motion";
 
 import { SpendBarChart } from "@/components/charts/SpendBarChart";
 import { PaymentCaptureModal } from "@/components/modals/PaymentCaptureModal";
@@ -18,7 +20,6 @@ import { fontFamily } from "@/theme/typography";
 import { ReviewInboxScreen } from "./ReviewInboxScreen";
 import { AllTransactionsScreen } from "./AllTransactionsScreen";
 import { CategoryBreakdownGrid } from "@/components/home/CategoryBreakdownGrid";
-import { QuickAddWidget } from "@/components/widgets/QuickAddWidget";
 import { EditExpenseSheet } from "@/components/edit-expense/EditExpenseSheet";
 import { useDeepLinking } from "@/hooks/useDeepLinking";
 
@@ -69,6 +70,9 @@ function TransactionRow({
 
 export function HomeScreen() {
   const navigation = useNavigation<any>();
+  const isFocused = useIsFocused();
+  const reduceMotion = useReducedMotion();
+  const focusKey = isFocused ? "focused" : "unfocused";
   const insets = useSafeAreaInsets();
   const {
     monthLabel,
@@ -81,12 +85,16 @@ export function HomeScreen() {
     selectedMonth,
     previousMonth,
     nextMonth,
+    goToCurrentMonth,
     categories,
     updateTransaction,
     addTransaction,
     deleteTransaction,
     getCategoryById
   } = useMoneyStore();
+
+  const isViewingCurrentMonth = selectedMonth.getFullYear() === new Date().getFullYear() &&
+    selectedMonth.getMonth() === new Date().getMonth();
 
   const [selectedDayISO, setSelectedDayISO] = useState<string | null>(null);
   const [showAllTransactions, setShowAllTransactions] = useState(false);
@@ -95,6 +103,22 @@ export function HomeScreen() {
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [weekOffset, setWeekOffset] = useState(0);
+
+  const confirmedTransactions = useMemo(
+    () => transactions.filter((t) => !t.status || t.status === "confirmed"),
+    [transactions]
+  );
+
+  useEffect(() => {
+    setWeekOffset(0);
+    setSelectedDayISO(null);
+  }, [selectedMonth]);
+
+  const handleGoToCurrentMonth = () => {
+    setWeekOffset(0);
+    setSelectedDayISO(null);
+    goToCurrentMonth();
+  };
 
   const pendingReviewItems = useMemo(
     () => transactions.filter((t) => t.status === "pending" || t.status === "needs_review"),
@@ -150,11 +174,15 @@ export function HomeScreen() {
     const labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
     const now = new Date();
-    now.setHours(0,0,0,0);
-    const dayOfWeek = now.getDay();
-    const diffToMonday = now.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
+    const isCurrentMonth = selectedMonth.getFullYear() === now.getFullYear() &&
+      selectedMonth.getMonth() === now.getMonth();
+    const anchor = isCurrentMonth
+      ? new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      : new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() + 1, 0);
+    const dayOfWeek = anchor.getDay();
+    const diffToMonday = anchor.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
 
-    const targetMonday = new Date(now);
+    const targetMonday = new Date(anchor);
     targetMonday.setDate(diffToMonday + (weekOffset * 7));
     targetMonday.setHours(0,0,0,0);
 
@@ -166,12 +194,14 @@ export function HomeScreen() {
       const targetMonth = targetDay.getMonth();
       const targetDate = targetDay.getDate();
 
-      const dayTxs = transactions.filter((t) => {
+      const dayTxs = confirmedTransactions.filter((t) => {
         const d = new Date(t.timestamp);
         return (
           d.getFullYear() === targetYear &&
           d.getMonth() === targetMonth &&
-          d.getDate() === targetDate
+          d.getDate() === targetDate &&
+          targetMonth === selectedMonth.getMonth() &&
+          targetYear === selectedMonth.getFullYear()
         );
       });
 
@@ -207,22 +237,35 @@ export function HomeScreen() {
         dominantIcon
       };
     });
-  }, [transactions, weekOffset, settings.dailyLimit, getCategoryById]);
+  }, [confirmedTransactions, selectedMonth, weekOffset, settings.dailyLimit, getCategoryById]);
+
+  const weekPillLabel = useMemo(() => {
+    const now = new Date();
+    const isCurrentMonth = selectedMonth.getFullYear() === now.getFullYear() &&
+      selectedMonth.getMonth() === now.getMonth();
+
+    if (isCurrentMonth && weekOffset === 0) return "This week";
+    if (weekOffset === -1) return "Last week";
+    if (weekOffset < 0) return `${Math.abs(weekOffset)} wks ago`;
+    if (weekOffset > 0) return `${weekOffset} wks ahead`;
+    return "Selected week";
+  }, [selectedMonth, weekOffset]);
 
   const filteredRecentTransactions = useMemo(() => {
     // Only show confirmed transactions
     let list = transactions.filter(t => !t.status || t.status === "confirmed");
 
+    // Always scope the list to the month selected by the Home navigator.
+    // Category and day selections refine the month; they never broaden it.
+    const year = selectedMonth.getFullYear();
+    const month = selectedMonth.getMonth();
+    list = list.filter(t => {
+        const d = new Date(t.timestamp);
+        return !isNaN(d.getTime()) && d.getFullYear() === year && d.getMonth() === month;
+    });
+
     if (selectedDayISO) {
         list = list.filter(t => t.timestamp.startsWith(selectedDayISO));
-    } else if (!selectedFilterCategoryId) {
-        // Default to selected month when no category filter is selected
-        const year = selectedMonth.getFullYear();
-        const month = selectedMonth.getMonth();
-        list = list.filter(t => {
-            const d = new Date(t.timestamp);
-            return d.getFullYear() === year && d.getMonth() === month;
-        });
     }
 
     if (selectedFilterCategoryId) {
@@ -264,7 +307,7 @@ export function HomeScreen() {
   };
 
   if (showAllTransactions) {
-    return <AllTransactionsScreen onBack={() => setShowAllTransactions(false)} />;
+    return <AllTransactionsScreen onBack={() => setShowAllTransactions(false)} selectedMonth={selectedMonth} />;
   }
 
   if (showReviewInbox) {
@@ -288,7 +331,11 @@ export function HomeScreen() {
           showsVerticalScrollIndicator={false}
         >
           {/* Header */}
-          <View style={styles.header}>
+          <Animated.View
+            key={`${focusKey}-sec-0`}
+            style={styles.header}
+            entering={reduceMotion ? undefined : getSectionEntering(0, "rise")}
+          >
             <View style={styles.greetingGroup}>
               <View style={styles.avatarCircle}>
                 <Text style={styles.avatarText}>{(settings.userName || "U")[0].toUpperCase()}</Text>
@@ -303,8 +350,19 @@ export function HomeScreen() {
                <Pressable onPress={nextMonth} style={styles.navBtn}>
                   <Ionicons name="chevron-forward" size={16} color={colors.textPrimary} />
                </Pressable>
+               {!isViewingCurrentMonth && (
+                 <Pressable
+                   onPress={handleGoToCurrentMonth}
+                   style={({ pressed }) => [styles.todayMonthBtn, pressed && styles.todayMonthBtnPressed]}
+                   accessibilityRole="button"
+                   accessibilityLabel="Go to current month"
+                 >
+                   <Ionicons name="today-outline" size={14} color={colors.primary} />
+                   <Text style={styles.todayMonthText}>Today</Text>
+                 </Pressable>
+               )}
             </View>
-          </View>
+          </Animated.View>
 
           {/* Needs Review Compact Banner */}
           {pendingReviewItems.length > 0 && (
@@ -322,7 +380,11 @@ export function HomeScreen() {
           )}
 
           {/* Hero Spending Card */}
-          <View style={styles.heroCard}>
+          <Animated.View
+            key={`${focusKey}-sec-1`}
+            style={styles.heroCard}
+            entering={reduceMotion ? undefined : getSectionEntering(1, "scaleIn")}
+          >
             <View style={styles.heroHeader}>
                 <Text style={styles.heroLabel}>Total spending</Text>
                 {lastMonthSpend > 0 ? (
@@ -354,37 +416,50 @@ export function HomeScreen() {
                 ? `${monthLabel} • initial cycle`
                 : `${monthLabel} • vs last month`}
             </Text>
-          </View>
+
+          </Animated.View>
 
           {/* Stat Cards */}
           <View style={styles.statsRow}>
-            <View style={styles.statCard}>
+            <Animated.View
+              key={`${focusKey}-sec-2a`}
+              style={styles.statCard}
+              entering={reduceMotion ? undefined : getSectionEntering(2, "slideLeft")}
+            >
               <Text style={styles.statTitle}>Today's spend</Text>
               <AmountText amount={dashboardTodaySpend} size="large" />
               <Text style={styles.statSub}>Current cycle</Text>
-            </View>
-            <View style={styles.statCard}>
+            </Animated.View>
+            <Animated.View
+              key={`${focusKey}-sec-2b`}
+              style={styles.statCard}
+              entering={reduceMotion ? undefined : getSectionEntering(2, "slideRight")}
+            >
               <Text style={styles.statTitle}>Daily budget</Text>
               <AmountText amount={settings.dailyLimit} size="large" color={colors.textSecondary} />
               <Text style={styles.statSub}>Target limit</Text>
-            </View>
+            </Animated.View>
           </View>
 
           {/* Weekly Bar Chart */}
-          <View>
+          <Animated.View
+            key={`${focusKey}-sec-3`}
+            entering={reduceMotion ? undefined : getSectionEntering(3, "scaleIn")}
+          >
              <View style={styles.chartNav}>
                 <View style={styles.weekNav}>
-                  <Pressable onPress={() => setWeekOffset(prev => prev - 1)} style={styles.weekBtn}>
+                  <Pressable onPress={() => setWeekOffset(prev => prev - 1)} style={styles.weekCircleBtn}>
                      <Ionicons name="chevron-back" size={16} color={colors.textPrimary} />
                   </Pressable>
                   <Pressable
                       onPress={() => setWeekOffset(0)}
-                      style={[styles.weekBtn, weekOffset === 0 && styles.weekBtnDisabled]}
-                      disabled={weekOffset === 0}
+                      style={styles.weekPillBtn}
                   >
-                     <Text style={styles.weekBtnText}>{weekOffset === 0 ? 'This week' : 'Reset'}</Text>
+                     <Text style={styles.weekPillText}>
+                       {weekPillLabel}
+                     </Text>
                   </Pressable>
-                  <Pressable onPress={() => setWeekOffset(prev => prev + 1)} style={styles.weekBtn}>
+                  <Pressable onPress={() => setWeekOffset(prev => prev + 1)} style={styles.weekCircleBtn}>
                      <Ionicons name="chevron-forward" size={16} color={colors.textPrimary} />
                   </Pressable>
                 </View>
@@ -394,10 +469,14 @@ export function HomeScreen() {
               dailyLimit={settings.dailyLimit}
               onBarSelect={setSelectedDayISO}
              />
-          </View>
+          </Animated.View>
 
           {/* Category Overview */}
-          <View style={styles.section}>
+          <Animated.View
+            key={`${focusKey}-sec-4`}
+            style={styles.section}
+            entering={reduceMotion ? undefined : getSectionEntering(4, "rise")}
+          >
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Category breakdown</Text>
               <Pressable onPress={() => navigation.navigate("Explore")}>
@@ -411,10 +490,14 @@ export function HomeScreen() {
                 setSelectedFilterCategoryId(id === selectedFilterCategoryId ? null : id);
               }}
             />
-          </View>
+          </Animated.View>
 
           {/* Recent Activity */}
-          <View style={styles.section}>
+          <Animated.View
+            key={`${focusKey}-sec-5`}
+            style={styles.section}
+            entering={reduceMotion ? undefined : getSectionEntering(5, "rise")}
+          >
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>
                   {selectedDayISO && !isNaN(new Date(selectedDayISO).getTime())
@@ -469,9 +552,37 @@ export function HomeScreen() {
             {/* Staggered Transaction List */}
             <View style={styles.listCard}>
               {filteredRecentTransactions.length === 0 ? (
-                <View style={styles.emptyState}>
-                  <Ionicons name="checkmark-circle-outline" size={32} color={colors.textDisabled} />
-                  <Text style={styles.emptyText}>You're all caught up</Text>
+                <View style={styles.emptyStateContainer}>
+                  <View style={styles.emptyIconCircle}>
+                    <Ionicons name="receipt-outline" size={24} color={colors.primary} />
+                  </View>
+                  <Text style={styles.emptyTitle}>
+                    {selectedDayISO || selectedFilterCategoryId ? "No matching expenses" : "No recent activity"}
+                  </Text>
+                  <Text style={styles.emptySubtitle}>
+                    {selectedDayISO || selectedFilterCategoryId
+                      ? "Try clearing filters to see all transactions"
+                      : "Bank notifications and imported statements will appear here."}
+                  </Text>
+
+                  {!selectedDayISO && !selectedFilterCategoryId && (
+                    <View style={styles.emptyActionRow}>
+                      <Pressable
+                        onPress={() => setShowAddModal(true)}
+                        style={styles.emptyBtnPrimary}
+                      >
+                        <Ionicons name="add" size={14} color={colors.white} />
+                        <Text style={styles.emptyBtnTextPrimary}>Add Expense</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => navigation.navigate("Explore")}
+                        style={styles.emptyBtnSecondary}
+                      >
+                        <Ionicons name="cloud-upload-outline" size={14} color={colors.primary} />
+                        <Text style={styles.emptyBtnTextSecondary}>Import</Text>
+                      </Pressable>
+                    </View>
+                  )}
                 </View>
               ) : (
                 filteredRecentTransactions.map((item, index) => (
@@ -486,7 +597,7 @@ export function HomeScreen() {
                 ))
               )}
             </View>
-          </View>
+          </Animated.View>
 
           {/* Add Expense Modal */}
           <PaymentCaptureModal
@@ -520,9 +631,6 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md, // Added space above the top of the page
     paddingBottom: 88,
     gap: spacing.lg,
-  },
-  widgetsContainer: {
-    gap: spacing.md,
   },
   header: {
     flexDirection: 'row',
@@ -579,6 +687,24 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center'
+  },
+  todayMonthBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginLeft: 4,
+    paddingHorizontal: 8,
+    height: 28,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primaryContainer,
+  },
+  todayMonthBtnPressed: {
+    opacity: 0.7,
+  },
+  todayMonthText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 11,
+    color: colors.primary,
   },
   reviewBanner: {
     flexDirection: 'row',
@@ -748,6 +874,67 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.textSecondary,
   },
+  emptyStateContainer: {
+    padding: spacing.xl,
+    alignItems: "center",
+    gap: 6,
+  },
+  emptyIconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.full,
+    backgroundColor: colors.primaryContainer,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
+  emptyTitle: {
+    fontFamily: fontFamily.display,
+    fontSize: 16,
+    fontWeight: "600",
+    color: colors.textPrimary,
+  },
+  emptySubtitle: {
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+    color: colors.textSecondary,
+    textAlign: "center",
+    lineHeight: 16,
+    maxWidth: 240,
+  },
+  emptyActionRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: spacing.md,
+  },
+  emptyBtnPrimary: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+  },
+  emptyBtnTextPrimary: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
+    color: colors.white,
+  },
+  emptyBtnSecondary: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: colors.primaryContainer,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+  },
+  emptyBtnTextSecondary: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
+    color: colors.primary,
+  },
   filterScroll: {
     gap: spacing.xs,
     paddingHorizontal: spacing.xs,
@@ -779,7 +966,7 @@ const styles = StyleSheet.create({
   },
   chartNav: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
     alignItems: 'center',
     marginBottom: spacing.sm,
     paddingHorizontal: spacing.xs
@@ -789,22 +976,30 @@ const styles = StyleSheet.create({
     gap: 8,
     alignItems: 'center'
   },
-  weekBtn: {
-    height: 32,
-    paddingHorizontal: 12,
+  weekCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.full,
+    backgroundColor: colors.bgSurface,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  weekPillBtn: {
+    height: 36,
+    paddingHorizontal: 16,
     borderRadius: radius.pill,
     backgroundColor: colors.bgSurface,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
-    justifyContent: 'center',
-    alignItems: 'center'
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
-  weekBtnDisabled: {
-    opacity: 0.5
-  },
-  weekBtnText: {
+  weekPillText: {
     fontFamily: fontFamily.bodyMedium,
-    fontSize: 12,
-    color: colors.textSecondary
-  }
+    fontSize: 13,
+    color: colors.textPrimary,
+  },
 });
