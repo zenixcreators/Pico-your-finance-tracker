@@ -1,17 +1,9 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useMemo } from "react";
 import { StyleSheet, View, Text } from "react-native";
 import Svg, { Circle, G } from "react-native-svg";
-import Animated, {
-  useAnimatedProps,
-  useSharedValue,
-  withTiming,
-  Easing
-} from "react-native-reanimated";
 import { AmountText } from "@/components/ui/AmountText";
 import { colors } from "@/theme/colors";
 import { fontFamily } from "@/theme/typography";
-
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 type DonutSegmentProps = {
   cx: number;
@@ -39,37 +31,23 @@ function DonutSegment({
   onPress
 }: DonutSegmentProps) {
   const circumference = 2 * Math.PI * radius;
-  const rotationAngle = cumulativeShare * 360 - 90;
-  const animatedShare = useSharedValue(0);
-
-  useEffect(() => {
-    animatedShare.value = withTiming(share, {
-      duration: 700,
-      easing: Easing.bezier(0.25, 1, 0.5, 1),
-    });
-  }, [share]);
-
-  const animatedProps = useAnimatedProps(() => {
-    const currentStroke = animatedShare.value * circumference;
-    return {
-      strokeDasharray: `${currentStroke} ${circumference}`,
-      opacity: isAnySelected ? (isSelected ? 1 : 0.25) : 1,
-      strokeWidth: isSelected ? strokeWidth + 4 : strokeWidth,
-    };
-  });
 
   return (
-    <AnimatedCircle
+    <Circle
       cx={cx}
       cy={cy}
       r={radius}
-      stroke={color}
       fill="none"
-      rotation={rotationAngle}
+      stroke={color}
+      strokeLinecap="round"
+      rotation="-90"
       originX={cx}
       originY={cy}
+      strokeDasharray={`${share * circumference} ${circumference - share * circumference}`}
+      strokeDashoffset={-cumulativeShare * circumference}
+      strokeWidth={isSelected ? strokeWidth + 4 : strokeWidth}
+      opacity={isAnySelected ? (isSelected ? 1 : 0.25) : 1}
       onPress={onPress}
-      animatedProps={animatedProps}
     />
   );
 }
@@ -91,15 +69,14 @@ type CategoryDonutProps = {
 
 export function CategoryDonut({
   data,
-  monthlySalary,
   loading = false,
   selectedCategoryId,
   onSelectCategory
 }: CategoryDonutProps) {
-  const size = 220;
+  const size = 180;
   const center = size / 2;
-  const strokeWidth = 16;
-  const radius = (size / 2) - strokeWidth - 10;
+  const strokeWidth = 14;
+  const radius = (size / 2) - strokeWidth - 8;
 
   const activeSpentCategories = useMemo(
     () => data.filter((item) => item.amount > 0),
@@ -112,10 +89,39 @@ export function CategoryDonut({
   );
 
   const segments = useMemo(() => {
-    if (totalSpent === 0) return [];
+    if (totalSpent === 0 || activeSpentCategories.length === 0) return [];
+
+    const count = activeSpentCategories.length;
+    const MIN_SHARE = 0.035;
+    const rawShares = activeSpentCategories.map(c => c.amount / totalSpent);
+
+    let adjustedShares = [...rawShares];
+    const smallIndices: number[] = [];
+    let smallSum = 0;
+
+    rawShares.forEach((s, idx) => {
+      if (s < MIN_SHARE) {
+        smallIndices.push(idx);
+        smallSum += s;
+      }
+    });
+
+    if (smallIndices.length > 0 && smallIndices.length < count) {
+      const minNeededTotal = smallIndices.length * MIN_SHARE;
+      const extraNeeded = minNeededTotal - smallSum;
+      const largeSum = 1 - smallSum;
+
+      if (largeSum > extraNeeded) {
+        adjustedShares = rawShares.map((s) => {
+          if (s < MIN_SHARE) return MIN_SHARE;
+          return s - (extraNeeded * (s / largeSum));
+        });
+      }
+    }
+
     let accum = 0;
-    return activeSpentCategories.map((cat) => {
-      const share = cat.amount / totalSpent;
+    return activeSpentCategories.map((cat, idx) => {
+      const share = adjustedShares[idx];
       const cumulativeShare = accum;
       accum += share;
       return {
@@ -188,16 +194,11 @@ export function CategoryDonut({
         <Text style={styles.eyebrow}>
           {selectedCategory ? selectedCategory.name : "Total spent"}
         </Text>
-        <AmountText amount={displayedAmount} size="large" color={colors.textPrimary} />
-        {selectedCategory ? (
+        <AmountText amount={displayedAmount} size="medium" color={colors.textPrimary} />
+        {selectedCategory && (
           <Text style={styles.shareSub}>
             {totalSpent > 0 ? Math.round((selectedCategory.amount / totalSpent) * 100) : 0}% of total
           </Text>
-        ) : (
-          <View style={styles.indicatorContainer}>
-            <View style={styles.pulse} />
-            <Text style={styles.liveLabel}>Live overview</Text>
-          </View>
         )}
       </View>
     </View>
@@ -218,35 +219,18 @@ const styles = StyleSheet.create({
   eyebrow: {
     color: colors.textSecondary,
     fontFamily: fontFamily.body,
-    fontSize: 12,
+    fontSize: 11,
     marginBottom: 2,
   },
   shareSub: {
     color: colors.textSecondary,
     fontFamily: fontFamily.bodyMedium,
-    fontSize: 11,
+    fontSize: 10,
     marginTop: 2,
-  },
-  indicatorContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginTop: 2,
-  },
-  pulse: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.positive,
-  },
-  liveLabel: {
-    color: colors.textSecondary,
-    fontFamily: fontFamily.body,
-    fontSize: 11,
   },
   placeholderText: {
     color: colors.textDisabled,
     fontFamily: fontFamily.body,
-    fontSize: 13,
+    fontSize: 12,
   },
 });

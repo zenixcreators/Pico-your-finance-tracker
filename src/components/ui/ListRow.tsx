@@ -1,13 +1,16 @@
 import { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, ViewStyle } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { colors } from "@/theme/colors";
+import { colors, withOpacity } from "@/theme/colors";
+import { radius } from "@/theme/spacing";
 import { fontFamily } from "@/theme/typography";
 
 type ListRowProps = {
   title: string;
   subtitle?: string;
   icon?: keyof typeof Ionicons.glyphMap;
+  iconColor?: string;
+  iconBg?: string;
   rightElement?: ReactNode;
   onPress?: () => void;
   style?: ViewStyle;
@@ -17,6 +20,8 @@ export function ListRow({
   title,
   subtitle,
   icon,
+  iconColor = colors.primary,
+  iconBg = withOpacity(colors.primary, 0.1),
   rightElement,
   onPress,
   style,
@@ -25,12 +30,13 @@ export function ListRow({
     <View style={[styles.rowContainer, subtitle ? styles.rowWithSubtitle : styles.rowStandard, style]}>
       <View style={styles.leftGroup}>
         {icon && (
-          <Ionicons
-            name={icon}
-            size={20}
-            color={colors.textSecondary} // #5F6368
-            style={styles.icon}
-          />
+          <View style={[styles.iconBadge, { backgroundColor: iconBg }]}>
+            <Ionicons
+              name={icon}
+              size={15}
+              color={iconColor}
+            />
+          </View>
         )}
         <View style={styles.textContainer}>
           <Text style={styles.title} numberOfLines={1}>{title}</Text>
@@ -62,41 +68,46 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16, // 16px horizontal padding
+    paddingHorizontal: 14,
   },
   rowStandard: {
-    minHeight: 56, // 56px min height for standard rows
-    height: 58,
+    minHeight: 46,
+    height: 48,
   },
   rowWithSubtitle: {
-    minHeight: 68, // 68-72px for rows with subtitle
-    paddingVertical: 12,
+    minHeight: 52,
+    paddingVertical: 8,
   },
   leftGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
-    marginRight: 12,
+    marginRight: 10,
   },
-  icon: {
-    marginRight: 16,
+  iconBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
   },
   textContainer: {
     flex: 1,
     justifyContent: 'center',
   },
   title: {
-    fontFamily: fontFamily.bodyMedium, // Roboto Medium
-    fontSize: 16,
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
     fontWeight: "500",
-    color: colors.textPrimary, // #202124
+    color: colors.textPrimary,
   },
   subtitle: {
-    fontFamily: fontFamily.body, // Roboto Regular
-    fontSize: 13,
+    fontFamily: fontFamily.body,
+    fontSize: 11,
     fontWeight: "400",
-    color: colors.textSecondary, // #5F6368
-    marginTop: 2,
+    color: colors.textSecondary,
+    marginTop: 1,
   },
   rightGroup: {
     alignItems: 'flex-end',

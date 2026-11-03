@@ -63,7 +63,7 @@ function TransactionItem({ transaction, onPress, onLongPress }: { transaction: T
   );
 }
 
-export function AllTransactionsScreen({ onBack }: { onBack: () => void }) {
+export function AllTransactionsScreen({ onBack, selectedMonth }: { onBack: () => void; selectedMonth: Date }) {
   const { transactions, updateTransaction, addTransaction, categories, deleteTransaction } = useMoneyStore();
   const [search, setSearch] = useState("");
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
@@ -71,6 +71,15 @@ export function AllTransactionsScreen({ onBack }: { onBack: () => void }) {
 
   const filtered = useMemo(() => {
     let list = transactions.filter(t => !t.status || t.status === "confirmed");
+
+    // Home's month navigator is the source of truth. Search and category are
+    // refinements within that month, not alternate scopes.
+    list = list.filter(t => {
+      const date = new Date(t.timestamp);
+      return !isNaN(date.getTime()) &&
+        date.getFullYear() === selectedMonth.getFullYear() &&
+        date.getMonth() === selectedMonth.getMonth();
+    });
 
     if (search.trim()) {
       const lower = search.toLowerCase();
@@ -85,7 +94,7 @@ export function AllTransactionsScreen({ onBack }: { onBack: () => void }) {
     }
 
     return [...list].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-  }, [transactions, search, selectedCategoryId]);
+  }, [transactions, search, selectedCategoryId, selectedMonth]);
 
   const handleEditSave = (input: any) => {
     if (editingTransaction) {

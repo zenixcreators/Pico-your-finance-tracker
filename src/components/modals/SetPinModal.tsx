@@ -76,7 +76,7 @@ export function SetPinModal({ visible, onClose, onSuccess }: SetPinModalProps) {
 
           <View style={styles.titleGroup}>
             <Text style={styles.title}>Create App Lock PIN</Text>
-            <Text style={styles.subtitle}>Enter a 4 to 8 digit passcode to secure MoneyOS.</Text>
+        <Text style={styles.subtitle}>Enter a 4 to 8 digit passcode to secure Pico.</Text>
           </View>
 
           <View style={styles.formGroup}>

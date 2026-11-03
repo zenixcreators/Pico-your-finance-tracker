@@ -1,6 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -8,14 +7,25 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { colors } from "@/theme/colors";
-import { radius, layout } from "@/theme/spacing";
+import { layout } from "@/theme/spacing";
 import { fontFamily } from "@/theme/typography";
+
+function PlusIcon({ color }: { color: string }) {
+  return (
+    <View style={styles.plusContainer}>
+      <View style={[styles.plusHorizontal, { backgroundColor: color }]} />
+      <View style={[styles.plusVertical, { backgroundColor: color }]} />
+    </View>
+  );
+}
 
 type FloatingAddButtonProps = {
   onPress: () => void;
   visible?: boolean;
-  label?: string; // Optional label for Extended FAB (e.g. "Add category")
+  label?: string; // Optional label for Extended FAB
   variant?: "primary" | "tonal";
+  placement?: "floating" | "nav" | "nav-side";
+  rightOffset?: number;
 };
 
 export function FloatingAddButton({
@@ -23,6 +33,8 @@ export function FloatingAddButton({
   visible = true,
   label,
   variant = "primary",
+  placement = "floating",
+  rightOffset = 12,
 }: FloatingAddButtonProps) {
   const insets = useSafeAreaInsets();
   const scale = useSharedValue(1);
@@ -41,24 +53,49 @@ export function FloatingAddButton({
 
   if (!visible) return null;
 
-  const bottomOffset = layout.navHeight + Math.max(insets.bottom, 16) + 24; // Floating comfortably above nav bar
+  const bottomOffset = layout.navHeight + Math.max(insets.bottom, 16) + 24;
   const isTonal = variant === "tonal";
-  const bgColor = isTonal ? colors.primaryContainer : colors.primary; // #1A73E8 or #E8F0FE
-  const fgColor = isTonal ? colors.primary : colors.white; // #FFFFFF or #1A73E8
+  const bgColor = isTonal ? colors.primaryContainer : colors.primary;
+  const fgColor = isTonal ? colors.primary : colors.white;
+
+  const isNavSide = placement === "nav-side";
+  const isNav = placement === "nav";
+  const isCompactCircle = (isNavSide || isNav) && !label;
 
   return (
-    <View style={[styles.positionWrapper, { bottom: bottomOffset }]} pointerEvents="box-none">
-      <Animated.View style={[styles.fabShell, { backgroundColor: bgColor }, animatedStyle]}>
+    <View
+      style={[
+        styles.positionWrapper,
+        isNav
+          ? styles.navPositionWrapper
+          : isNavSide
+            ? [styles.navSidePositionWrapper, { right: rightOffset }]
+            : { bottom: bottomOffset },
+      ]}
+      pointerEvents="box-none"
+    >
+      <Animated.View
+        style={[
+          styles.fabShell,
+          (isNav || isNavSide) && styles.navFabShell,
+          { backgroundColor: bgColor },
+          animatedStyle,
+        ]}
+      >
         <Pressable
           onPress={onPress}
           onPressIn={handlePressIn}
           onPressOut={handlePressOut}
-          android_ripple={{ color: 'rgba(255, 255, 255, 0.2)', borderless: true }}
+          android_ripple={{ color: "rgba(255, 255, 255, 0.25)", borderless: true, radius: 28 }}
           accessibilityLabel={label || "Add"}
           accessibilityRole="button"
-          style={styles.fabButton}
+          style={({ pressed }) => [
+            styles.fabButton,
+            isCompactCircle && styles.circleButton,
+            pressed && { opacity: 0.9 },
+          ]}
         >
-          <Ionicons name="add" size={24} color={fgColor} />
+          <PlusIcon color={fgColor} />
           {label ? (
             <Text style={[styles.fabLabel, { color: fgColor }]}>{label}</Text>
           ) : null}
@@ -70,31 +107,81 @@ export function FloatingAddButton({
 
 const styles = StyleSheet.create({
   positionWrapper: {
-    position: 'absolute',
-    right: 16, // 16px from right edge
+    position: "absolute",
+    right: 16,
     zIndex: 999,
   },
+  navPositionWrapper: {
+    bottom: undefined,
+    left: "50%",
+    marginLeft: -28,
+    right: undefined,
+    top: -28,
+  },
+  navSidePositionWrapper: {
+    left: undefined,
+    right: 12,
+    top: 8,
+  },
   fabShell: {
-    height: 56, // 56px height
+    height: 56,
     minWidth: 56,
-    borderRadius: radius.md, // 16px radius
+    borderRadius: 28,
     shadowColor: colors.textPrimary,
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.14, // Low opacity soft shadow
+    shadowOpacity: 0.15,
     shadowRadius: 5,
-    elevation: 3, // Elevation 3
+    elevation: 3,
+  },
+  navFabShell: {
+    width: 56,
+    minWidth: 56,
+    height: 56,
+    borderWidth: 3,
+    borderColor: colors.navBackground,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
   },
   fabButton: {
-    height: '100%',
+    height: "100%",
+    minWidth: 56,
+    borderRadius: 28,
     paddingHorizontal: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 8,
+  },
+  circleButton: {
+    width: 50,
+    height: 50,
+    paddingHorizontal: 0,
+    borderRadius: 25,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  plusContainer: {
+    width: 20,
+    height: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  plusHorizontal: {
+    position: "absolute",
+    width: 18,
+    height: 2.5,
+    borderRadius: 1.25,
+  },
+  plusVertical: {
+    position: "absolute",
+    width: 2.5,
+    height: 18,
+    borderRadius: 1.25,
   },
   fabLabel: {
     fontFamily: fontFamily.bodyMedium,
-    fontSize: 14, // 14px Medium
+    fontSize: 14,
     fontWeight: "500",
   },
 });

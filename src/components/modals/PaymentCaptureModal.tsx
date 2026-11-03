@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import React, { useEffect, useMemo, useState, useCallback } from "react";
 import {
   Keyboard,
   Modal,
@@ -10,21 +10,10 @@ import {
   View,
   Platform,
   Switch,
-  useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withTiming,
-  useReducedMotion,
-  Easing,
-  runOnJS,
-  useAnimatedKeyboard,
-  cancelAnimation,
-} from "react-native-reanimated";
 
 import { AmountDisplay } from "@/components/ui/AmountDisplay";
 import { Chip } from "@/components/ui/Chip";
@@ -91,134 +80,37 @@ export function PaymentCaptureModal({
   onSave,
   onDelete,
 }: PaymentCaptureModalProps) {
-  const { height: screenHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const reduceMotion = useReducedMotion();
-  const { categories, settings, transactions } = useMoneyStore();
+  const { categories, settings } = useMoneyStore();
   const currencySymbol = settings?.currency || "₹";
 
-  const [isMounted, setIsMounted] = useState(visible);
-  const [prevTransactionId, setPrevTransactionId] = useState<string | undefined>(transaction?.id);
-
-  // Synchronous form prefill state initialization
-  const [amountText, setAmountText] = useState(() =>
-    transaction?.amount ? String(transaction.amount) : ""
-  );
-  const [merchant, setMerchant] = useState(() => transaction?.merchant ?? "");
-  const [paymentApp, setPaymentApp] = useState(() => transaction?.paymentApp ?? "Cash");
-  const [selectedCategoryId, setSelectedCategoryId] = useState(() =>
-    transaction?.categoryId ?? categories[0]?.id ?? ""
-  );
+  // Form States
+  const [amountText, setAmountText] = useState("");
+  const [merchant, setMerchant] = useState("");
+  const [paymentApp, setPaymentApp] = useState("Cash");
+  const [selectedCategoryId, setSelectedCategoryId] = useState("");
   const [rememberMerchant, setRememberMerchant] = useState(true);
-  const [updatePastTransactions, setUpdatePastTransactions] = useState(false);
-  const [refundedAmount, setRefundedAmount] = useState<number>(
-    () => transaction?.refundedAmount ?? 0
-  );
+  const [refundedAmount, setRefundedAmount] = useState<number>(0);
   const [saving, setSaving] = useState(false);
   const [merchantFocused, setMerchantFocused] = useState(false);
 
-  // Synchronously update prefill state when transaction changes or modal opens
-  if (visible && transaction?.id !== prevTransactionId) {
-    setPrevTransactionId(transaction?.id);
-    setAmountText(transaction?.amount ? String(transaction.amount) : "");
-    setMerchant(transaction?.merchant ?? "");
-    setPaymentApp(transaction?.paymentApp ?? "Cash");
-    setSelectedCategoryId(transaction?.categoryId ?? categories[0]?.id ?? "");
-    setRefundedAmount(transaction?.refundedAmount ?? 0);
-    setUpdatePastTransactions(false);
-  }
-
-  // Single shared values for slide animation & backdrop opacity
-  const sheetHeight = Math.round(screenHeight * 0.88);
-  const sheetTranslateY = useSharedValue(visible ? 0 : sheetHeight);
-  const backdropOpacity = useSharedValue(visible ? 0.4 : 0);
-
-  const customEasing = Easing.bezier(0.2, 0, 0, 1);
-
-  // Keyboard offset animation
-  const keyboard = useAnimatedKeyboard();
-
-  const handleFinishClose = useCallback(() => {
-    setIsMounted(false);
-    onClose();
-  }, [onClose]);
-
+  // Sync Form State whenever modal opens or transaction changes
   useEffect(() => {
     if (visible) {
-      setIsMounted(true);
-      if (reduceMotion) {
-        sheetTranslateY.value = 0;
-        backdropOpacity.value = 0.4;
-      } else {
-        sheetTranslateY.value = sheetHeight;
-        backdropOpacity.value = 0;
-
-        sheetTranslateY.value = withTiming(0, {
-          duration: 280,
-          easing: customEasing,
-        });
-        backdropOpacity.value = withTiming(0.4, {
-          duration: 280,
-          easing: customEasing,
-        });
-      }
-    } else if (isMounted) {
-      Keyboard.dismiss();
-      if (reduceMotion) {
-        sheetTranslateY.value = sheetHeight;
-        backdropOpacity.value = 0;
-        handleFinishClose();
-      } else {
-        backdropOpacity.value = withTiming(0, {
-          duration: 220,
-          easing: customEasing,
-        });
-        sheetTranslateY.value = withTiming(
-          sheetHeight,
-          {
-            duration: 220,
-            easing: customEasing,
-          },
-          (finished) => {
-            if (finished) {
-              runOnJS(handleFinishClose)();
-            }
-          }
-        );
-      }
+      setAmountText(transaction?.amount ? String(transaction.amount) : "");
+      setMerchant(transaction?.merchant ?? "");
+      setPaymentApp(transaction?.paymentApp ?? "Cash");
+      setSelectedCategoryId(transaction?.categoryId ?? categories[0]?.id ?? "");
+      setRefundedAmount(transaction?.refundedAmount ?? 0);
+      setSaving(false);
+      setMerchantFocused(false);
     }
-
-    return () => {
-      cancelAnimation(sheetTranslateY);
-      cancelAnimation(backdropOpacity);
-    };
-  }, [visible]);
+  }, [visible, transaction, categories]);
 
   const requestClose = useCallback(() => {
     Keyboard.dismiss();
-    if (reduceMotion) {
-      sheetTranslateY.value = sheetHeight;
-      backdropOpacity.value = 0;
-      handleFinishClose();
-    } else {
-      backdropOpacity.value = withTiming(0, {
-        duration: 220,
-        easing: customEasing,
-      });
-      sheetTranslateY.value = withTiming(
-        sheetHeight,
-        {
-          duration: 220,
-          easing: customEasing,
-        },
-        (finished) => {
-          if (finished) {
-            runOnJS(handleFinishClose)();
-          }
-        }
-      );
-    }
-  }, [reduceMotion, sheetHeight, handleFinishClose]);
+    onClose();
+  }, [onClose]);
 
   const amount = useMemo(() => parseAmount(amountText), [amountText]);
   const canSave =
@@ -227,17 +119,6 @@ export function PaymentCaptureModal({
     amount > 0 &&
     selectedCategoryId.length > 0 &&
     !saving;
-
-  const pastMatchingCount = useMemo(() => {
-    const norm = merchant.trim().toLowerCase();
-    if (!norm || !transaction?.id) return 0;
-    return transactions.filter(
-      (t) =>
-        t.id !== transaction.id &&
-        t.merchant.trim().toLowerCase() === norm &&
-        t.categoryId !== selectedCategoryId
-    ).length;
-  }, [merchant, selectedCategoryId, transaction, transactions]);
 
   const handleSave = async () => {
     if (!canSave) return;
@@ -283,44 +164,24 @@ export function PaymentCaptureModal({
     }
   };
 
-  // Reanimated Animated Styles
-  const backdropAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
-  }));
-
-  const sheetAnimatedStyle = useAnimatedStyle(() => {
-    const kbOffset = Platform.OS === "ios" ? keyboard.height.value : 0;
-    return {
-      transform: [
-        { translateY: sheetTranslateY.value },
-        { translateY: -kbOffset },
-      ],
-    };
-  });
-
-  if (!visible && !isMounted) return null;
+  if (!visible) return null;
 
   return (
     <Modal
-      visible={isMounted}
+      visible={visible}
       transparent
-      animationType="none"
+      animationType="slide"
       statusBarTranslucent
-      navigationBarTranslucent
       onRequestClose={requestClose}
     >
       <View style={styles.modalOverlay}>
         {/* Dim Backdrop Scrim */}
-        <Animated.View style={[styles.backdrop, backdropAnimatedStyle]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={requestClose} />
-        </Animated.View>
+        <Pressable style={styles.backdrop} onPress={requestClose} />
 
-        {/* Animated Sheet Container */}
-        <Animated.View
+        {/* Sheet Container */}
+        <View
           style={[
             styles.sheetContainer,
-            { height: sheetHeight, maxHeight: sheetHeight },
-            sheetAnimatedStyle,
             { paddingBottom: Math.max(insets.bottom, 16) + 16 },
           ]}
         >
@@ -383,7 +244,7 @@ export function PaymentCaptureModal({
             contentContainerStyle={styles.scrollContent}
             style={{ flexShrink: 1 }}
           >
-            {/* Amount Display (autoFocus false on open to avoid keyboard mid-slide jump) */}
+            {/* Amount Display */}
             <AmountDisplay
               value={amountText}
               onChangeText={setAmountText}
@@ -460,7 +321,7 @@ export function PaymentCaptureModal({
               {/* Remember Merchant Toggle */}
               <View style={styles.toggleRow}>
                 <Text style={styles.toggleLabel}>
-                  Remember category for this merchant
+                  Always use this category for this merchant
                 </Text>
                 <Switch
                   value={rememberMerchant}
@@ -471,10 +332,7 @@ export function PaymentCaptureModal({
               </View>
             </View>
           </ScrollView>
-
-          {/* Edge-to-edge solid background extension for gesture bar */}
-          <View style={styles.sheetBottomExtension} />
-        </Animated.View>
+        </View>
       </View>
     </Modal>
   );
@@ -491,20 +349,13 @@ const styles = StyleSheet.create({
   },
   sheetContainer: {
     width: "100%",
+    maxHeight: "88%",
     backgroundColor: colors.bgSurface,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 24,
     paddingTop: 8,
     position: "relative",
-  },
-  sheetBottomExtension: {
-    position: "absolute",
-    bottom: -300,
-    left: 0,
-    right: 0,
-    height: 300,
-    backgroundColor: colors.bgSurface,
   },
   handleWrap: {
     alignItems: "center",

@@ -342,9 +342,30 @@ export function CategoryBreakdownGrid({
     selectTopCategories(categoryBreakdown);
 
   if (!hasAnySpend || topCategories.length === 0) {
+    const defaultPlaceholderCats: CategoryBreakdown[] = [
+      { id: "food", name: "Food", emoji: "fast-food-outline", amount: 0, monthlyBudget: 0, color: "#EA4335", percentage: 0, previousWeekAmount: 0 },
+      { id: "grocery", name: "Grocery", emoji: "cart-outline", amount: 0, monthlyBudget: 0, color: "#34A853", percentage: 0, previousWeekAmount: 0 },
+      { id: "travel", name: "Travel", emoji: "car-outline", amount: 0, monthlyBudget: 0, color: "#4285F4", percentage: 0, previousWeekAmount: 0 },
+      { id: "shopping", name: "Shopping", emoji: "bag-handle-outline", amount: 0, monthlyBudget: 0, color: "#FBBC04", percentage: 0, previousWeekAmount: 0 },
+    ];
+
+    const displayPlaceholder = (categoryBreakdown && categoryBreakdown.length >= 4)
+      ? categoryBreakdown.slice(0, 4)
+      : defaultPlaceholderCats;
+
     return (
-      <View style={styles.emptyContainer}>
-        <Text style={styles.emptyText}>No spending yet</Text>
+      <View style={styles.gridContainer}>
+        <View style={styles.verticalRow}>
+          {displayPlaceholder.map((item) => (
+            <VerticalRingTile
+              key={item.id}
+              item={item}
+              isSelected={selectedCategoryId === item.id}
+              onPress={() => onSelectCategory?.(item.id)}
+            />
+          ))}
+        </View>
+        <Text style={styles.emptyHintText}>Categories update automatically as you spend</Text>
       </View>
     );
   }
@@ -458,5 +479,12 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.body,
     fontSize: 13,
     color: "#5F6368",
+  },
+  emptyHintText: {
+    fontFamily: fontFamily.body,
+    fontSize: 11,
+    color: "#5F6368",
+    textAlign: "center",
+    marginTop: 2,
   },
 });

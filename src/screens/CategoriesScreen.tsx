@@ -13,8 +13,9 @@ import {
   InteractionManager,
   ActivityIndicator
 } from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import Animated, {
   FadeIn,
   FadeOut,
@@ -22,9 +23,12 @@ import Animated, {
   SlideOutDown,
   useAnimatedStyle,
   useSharedValue,
-  withSpring
+  withSpring,
+  useReducedMotion
 } from "react-native-reanimated";
+import { useIsFocused } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
+import { getSectionEntering } from "@/animations/motion";
 
 import { CategoryAmountDisplay } from "@/components/ui/CategoryAmountDisplay";
 import { NothingBackground } from "@/components/ui/NothingBackground";
@@ -33,7 +37,7 @@ import { CategoryRowProgressBar } from "@/components/ui/CategoryRowProgressBar";
 import { AddCategoryModal } from "@/components/modals/AddCategoryModal";
 import { FloatingAddButton } from "@/components/navigation/FloatingAddButton";
 import { Category, useMoneyStore } from "@/state/MoneyStore";
-import { colors, withOpacity } from "@/theme/colors";
+import { colors, darkColors, withOpacity } from "@/theme/colors";
 import { layout, radius, spacing } from "@/theme/spacing";
 import { fontFamily } from "@/theme/typography";
 import { ICON_LIBRARY, POPULAR_ICONS } from "@/theme/icons";
@@ -102,6 +106,10 @@ const IconItem = React.memo(({ name, selected, onSelect, onToggleFavorite, isFav
 
 export function CategoriesScreen() {
   const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
+  const reduceMotion = useReducedMotion();
+  const isDark = false;
+  const focusKey = isFocused ? "focused" : "unfocused";
   const {
     addCategory,
     categoryBreakdown,
@@ -133,7 +141,35 @@ export function CategoriesScreen() {
     }
   }, [showIconPicker]);
 
-  const spendByCategory = new Map(categoryBreakdown.map((category) => [category.id, category.amount]));
+  const spendByCategory = useMemo(
+    () => new Map(categoryBreakdown.map((category) => [category.id, category.amount])),
+    [categoryBreakdown]
+  );
+
+  const sumCategoryBudgets = useMemo(
+    () => categories.reduce((sum, c) => sum + (c.monthlyBudget || 0), 0),
+    [categories]
+  );
+
+  const effectiveMonthlyBudget = settings.monthlyBudget > 0
+    ? settings.monthlyBudget
+    : sumCategoryBudgets;
+
+  const totalSpent = useMemo(
+    () => Array.from(spendByCategory.values()).reduce((sum, amt) => sum + amt, 0),
+    [spendByCategory]
+  );
+
+  const budgetRatio = effectiveMonthlyBudget > 0 ? Math.min(100, (totalSpent / effectiveMonthlyBudget) * 100) : 0;
+  const isTotalOver = effectiveMonthlyBudget > 0 && totalSpent > effectiveMonthlyBudget;
+
+  const sortedCategories = useMemo(() => {
+    return [...categories].sort((a, b) => {
+      const spentA = spendByCategory.get(a.id) ?? 0;
+      const spentB = spendByCategory.get(b.id) ?? 0;
+      return spentB - spentA;
+    });
+  }, [categories, spendByCategory]);
 
   const handleOpenAddModal = () => {
     setEditingCategory(null);
@@ -202,48 +238,83 @@ export function CategoriesScreen() {
   );
 
   const topPadding = Math.max(insets.top, 24) + 12;
-  const bottomPadding = layout.navHeight + Math.max(insets.bottom, 16) + 120; // Extra padding so category list scrolls above nav bar & FAB
+  const bottomPadding = layout.navHeight + Math.max(insets.bottom, 16) + 120;
 
   return (
     <View style={styles.screen}>
-      <NothingBackground tabName="Explore" />
+      <View style={styles.backgroundClip} pointerEvents="none">
+        <NothingBackground tabName="Explore" />
+        <LinearGradient
+          colors={["transparent", isDark ? darkColors.bgBase : colors.bgBase]}
+          style={styles.gradientOverlay}
+        />
+      </View>
+
       <AnimatedScreen>
         <ScrollView
           contentContainerStyle={[styles.content, { paddingTop: topPadding, paddingBottom: bottomPadding }]}
           showsVerticalScrollIndicator={false}
         >
           {/* Top Title Header */}
-          <View style={styles.header}>
+          <Animated.View
+            key={`${focusKey}-sec-0`}
+            style={styles.header}
+            entering={reduceMotion ? undefined : getSectionEntering(0)}
+          >
             <Text style={styles.title}>Categories</Text>
-          </View>
+          </Animated.View>
+
+          {/* Monthly Budget Summary Card */}
+          {effectiveMonthlyBudget > 0 && (
+            <Animated.View
+              key={`${focusKey}-sec-summary`}
+              style={styles.overviewCard}
+              entering={reduceMotion ? undefined : getSectionEntering(1)}
+            >
+              <View style={styles.overviewHeader}>
+                <View style={styles.overviewTitleRow}>
+                  <Ionicons name="wallet-outline" size={18} color={colors.primary} />
+                  <Text style={styles.overviewTitle}>Monthly budget overview</Text>
+                </View>
+                <Text style={[styles.overviewStatusText, { color: isTotalOver ? colors.negative : colors.textSecondary }]}>
+                  {isTotalOver
+                    ? `Exceeded by ${currencySymbol}${(totalSpent - effectiveMonthlyBudget).toLocaleString()}`
+                    : `${currencySymbol}${(effectiveMonthlyBudget - totalSpent).toLocaleString()} left`}
+                </Text>
+              </View>
+
+              <View style={styles.overviewDataRow}>
+                <CategoryAmountDisplay amount={totalSpent} currencySymbol={currencySymbol} />
+                <Text style={styles.overviewBudgetTotal}>
+                  of {currencySymbol}{effectiveMonthlyBudget.toLocaleString()}
+                </Text>
+              </View>
+
+              <View style={styles.overviewTrack}>
+                <View
+                  style={[
+                    styles.overviewFill,
+                    {
+                      width: `${budgetRatio}%`,
+                      backgroundColor: isTotalOver ? colors.negative : colors.primary,
+                    },
+                  ]}
+                />
+              </View>
+            </Animated.View>
+          )}
 
           {/* Category List Card Container */}
-          <View style={styles.list}>
-            {categories.map((item, index) => {
+          <Animated.View
+            key={`${focusKey}-sec-1`}
+            style={styles.list}
+            entering={reduceMotion ? undefined : getSectionEntering(2)}
+          >
+            {sortedCategories.map((item, index) => {
               const spentAmount = spendByCategory.get(item.id) ?? 0;
               const budgetAmount = item.monthlyBudget || 0;
               const ratio = budgetAmount > 0 ? spentAmount / budgetAmount : 0;
-
-              // Status text & color logic
-              let subtitleText = "";
-              let subtitleColor: string = colors.textSecondary; // #5F6368
-
-              if (budgetAmount <= 0) {
-                subtitleText = `${currencySymbol}${spentAmount.toLocaleString()} spent`;
-              } else if (ratio >= 1.0) {
-                const overAmount = spentAmount - budgetAmount;
-                subtitleText = `Over by ${currencySymbol}${overAmount.toLocaleString()}`;
-                subtitleColor = colors.negative; // #D93025
-              } else if (ratio >= 0.8) {
-                const remaining = budgetAmount - spentAmount;
-                subtitleText = `${currencySymbol}${remaining.toLocaleString()} left`;
-                subtitleColor = colors.textWarning; // #B06000
-              } else {
-                const formattedSpent = `${currencySymbol}${spentAmount.toLocaleString()}`;
-                const formattedBudget = `${currencySymbol}${budgetAmount.toLocaleString()}`;
-                subtitleText = `${formattedSpent} of ${formattedBudget}`;
-                subtitleColor = colors.textSecondary; // #5F6368
-              }
+              const isOver = budgetAmount > 0 && spentAmount > budgetAmount;
 
               return (
                 <StaggeredRow key={item.id} index={index}>
@@ -257,27 +328,45 @@ export function CategoriesScreen() {
                       <View style={[styles.rowIcon, { backgroundColor: withOpacity(item.color || colors.primary, 0.12) }]}>
                         <Ionicons name={item.emoji as any} size={20} color={item.color || colors.primary} />
                       </View>
+
                       <View style={styles.rowTextContainer}>
                         <View style={styles.titleRow}>
                           <Text style={styles.rowName} numberOfLines={1}>{item.name}</Text>
                           <CategoryAmountDisplay amount={spentAmount} currencySymbol={currencySymbol} />
                         </View>
-                        <Text style={[styles.rowBudget, { color: subtitleColor }]}>{subtitleText}</Text>
+
+                        <View style={styles.statusRow}>
+                          {budgetAmount <= 0 ? (
+                            <Text style={styles.rowBudget}>
+                              {currencySymbol}{spentAmount.toLocaleString()} spent
+                            </Text>
+                          ) : isOver ? (
+                            <View style={styles.badgeDanger}>
+                              <Text style={styles.badgeDangerText}>
+                                Over by {currencySymbol}{(spentAmount - budgetAmount).toLocaleString()}
+                              </Text>
+                            </View>
+                          ) : (
+                            <Text style={styles.rowBudget}>
+                              {currencySymbol}{(budgetAmount - spentAmount).toLocaleString()} left · {Math.round(ratio * 100)}%
+                            </Text>
+                          )}
+                        </View>
                       </View>
                     </View>
 
-                    {/* Full-width 6px Progress Bar 8px below subtitle */}
+                    {/* 6px Progress Bar */}
                     <CategoryRowProgressBar spent={spentAmount} budget={item.monthlyBudget} />
                   </Pressable>
-                  {index < categories.length - 1 && <View style={styles.separator} />}
+                  {index < sortedCategories.length - 1 && <View style={styles.separator} />}
                 </StaggeredRow>
               );
             })}
-          </View>
+          </Animated.View>
         </ScrollView>
       </AnimatedScreen>
 
-      {/* Single Extended FAB (Filled #1A73E8, white "+" icon, white "Add category" label, radius 16, height 56) */}
+      {/* Floating Add Category FAB */}
       <FloatingAddButton
         onPress={handleOpenAddModal}
         visible={!showAddModal && !showIconPicker}
@@ -377,34 +466,99 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bgBase,
     flex: 1,
   },
+  backgroundClip: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 280,
+    overflow: 'hidden',
+  },
+  gradientOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 100,
+  },
   content: {
-    paddingHorizontal: 16,
-    gap: 16,
+    paddingHorizontal: spacing.md,
+    gap: spacing.md,
   },
   header: {
-    marginBottom: 4,
+    marginBottom: 2,
   },
   title: {
     fontFamily: fontFamily.display,
-    fontSize: 24, // 24px Medium title
+    fontSize: 22,
     fontWeight: '500',
     color: colors.textPrimary,
   },
 
+  /* Monthly Overview Card */
+  overviewCard: {
+    backgroundColor: colors.bgSurface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    gap: spacing.xs,
+  },
+  overviewHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  overviewTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  overviewTitle: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 13,
+    color: colors.textPrimary,
+  },
+  overviewStatusText: {
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+  },
+  overviewDataRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+  },
+  overviewBudgetTotal: {
+    fontFamily: fontFamily.body,
+    fontSize: 13,
+    color: colors.textSecondary,
+  },
+  overviewTrack: {
+    height: 6,
+    backgroundColor: colors.bgMuted,
+    borderRadius: radius.full,
+    overflow: 'hidden',
+    marginTop: 4,
+  },
+  overviewFill: {
+    height: '100%',
+    borderRadius: radius.full,
+  },
+
   /* List Card Container */
   list: {
-    backgroundColor: colors.bgSurface, // White fill
-    borderRadius: radius.card,         // Radius 24
+    backgroundColor: colors.bgSurface,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,  // 1px #DADCE0
+    borderColor: colors.borderSubtle,
     overflow: 'hidden',
   },
 
-  /* Category Row Styles (Target height ~96-100px) */
+  /* Category Row Styles */
   row: {
-    minHeight: 96,
-    paddingVertical: 12, // Equal 12px top and bottom padding
-    paddingHorizontal: 16,
+    minHeight: 84,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
     justifyContent: 'center',
   },
   rowPressed: {
@@ -416,8 +570,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   rowIcon: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
@@ -439,16 +593,31 @@ const styles = StyleSheet.create({
     flex: 1,
     marginRight: 8,
   },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 3,
+  },
   rowBudget: {
     fontFamily: fontFamily.body,
-    fontSize: 13, // 13px Roboto Regular
-    fontWeight: "400",
-    marginTop: 2,
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  badgeDanger: {
+    backgroundColor: 'rgba(217, 48, 37, 0.12)',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  badgeDangerText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 11,
+    color: colors.negative,
   },
   separator: {
     height: 1,
     backgroundColor: colors.borderSubtle,
-    marginHorizontal: 16,
+    marginHorizontal: spacing.md,
   },
 
   /* Modal Overlay Styles */

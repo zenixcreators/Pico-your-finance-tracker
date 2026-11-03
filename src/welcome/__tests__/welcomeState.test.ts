@@ -13,9 +13,9 @@ describe("welcome state logic, layout, and privacy", () => {
     resetWelcomeForTests();
   });
 
-  test("shows on first launch only within a process", () => {
+  test("replays on each app launch", () => {
     expect(startWelcome(true)).toBe(true);
-    expect(startWelcome(true)).toBe(false);
+    expect(startWelcome(true)).toBe(true);
   });
 
   test("a new process can show it again after reset", () => {

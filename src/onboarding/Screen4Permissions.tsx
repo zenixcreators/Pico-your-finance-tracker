@@ -30,7 +30,7 @@ export function Screen4Permissions({
   permissionGranted = false,
   replayTrigger = 0,
 }: Screen4PermissionsProps) {
-  const appName = Constants.expoConfig?.name || "MoneyOS";
+  const appName = Constants.expoConfig?.name || "Pico";
   const reduceMotion = useReducedMotion();
 
   const customEasing = Easing.bezier(0.2, 0, 0, 1);

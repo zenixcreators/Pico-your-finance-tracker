@@ -6,7 +6,6 @@ import { transactionRepository, Transaction, TransactionStatus } from "@/state/t
 import { removeCategoryFromMemory } from "@/state/merchantMemory";
 import { migratePlaintextPinFromStorage } from "@/utils/security";
 import { categoryColors, colors } from "@/theme/colors";
-import { pushWidgetPayload } from "@/widgets/pushWidgetPayload";
 import { Alert, AppState, DeviceEventEmitter, Linking, NativeModules, PermissionsAndroid, Platform } from "react-native";
 import * as Haptics from "expo-haptics";
 
@@ -27,7 +26,7 @@ export type ImportSession = {
   timestamp: string;
   fileName: string;
   transactionCount: number;
-  sourceType: "CSV" | "Excel" | "Text";
+  sourceType: "CSV" | "Excel" | "Text" | "Image Scan";
 };
 
 export type CategoryBreakdown = Category & {
@@ -115,6 +114,7 @@ type MoneyStoreValue = {
   unlockApp: () => void;
   nextMonth: () => void;
   previousMonth: () => void;
+  goToCurrentMonth: () => void;
   clearAllData: () => void;
   getCategoryById: (id: string) => Category;
   addTransactionFromNotification: (input: { amount: number; merchant: string; paymentApp: string }) => void;
@@ -419,15 +419,8 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
       }
     });
 
-    let syncTimer: ReturnType<typeof setInterval> | undefined;
-    if (Platform.OS === "android") {
-      syncTimer = setInterval(syncFromStorage, 3000);
-      syncFromStorage();
-    }
-
     return () => {
       appStateSubscription.remove();
-      if (syncTimer) clearInterval(syncTimer);
     };
   }, [loading, syncFromStorage]);
 
@@ -486,12 +479,6 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
       );
   }, [confirmedTransactions]);
 
-  // Sync real-time telemetry & Pico payload to Android Home Screen Widget
-  useEffect(() => {
-    if (loading || Platform.OS !== "android") return;
-    pushWidgetPayload().catch(() => undefined);
-  }, [todaySpent, confirmedTransactions, settings, loading]);
-
   const categoryBreakdown = useMemo(() => {
     const now = new Date();
     const weekStart = new Date(now);
@@ -536,16 +523,36 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
     const isCurrentMonth = selectedMonth.getMonth() === now.getMonth() &&
                           selectedMonth.getFullYear() === now.getFullYear();
 
-    // Calculate the start of the week (Monday) based on anchor
-    const anchor = isCurrentMonth ? new Date() : new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() + 1, 0);
-    anchor.setHours(0,0,0,0);
+    let anchor: Date;
+
+    if (isCurrentMonth) {
+      anchor = new Date();
+    } else {
+      // Find the latest transaction in this historical month
+      const monthTxs = confirmedTransactions.filter(t => {
+        const d = new Date(t.timestamp);
+        return d.getMonth() === selectedMonth.getMonth() &&
+               d.getFullYear() === selectedMonth.getFullYear();
+      });
+
+      if (monthTxs.length > 0) {
+        // Sort by timestamp descending to anchor on the most recent active week of that month
+        const latestTx = [...monthTxs].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
+        anchor = new Date(latestTx.timestamp);
+      } else {
+        // Fallback to last day of selected month if month is completely empty
+        anchor = new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() + 1, 0);
+      }
+    }
+
+    anchor.setHours(0, 0, 0, 0);
 
     const dayOfWeek = anchor.getDay(); // 0 is Sun, 1 is Mon...
     const diff = anchor.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
 
     const monday = new Date(anchor);
     monday.setDate(diff);
-    monday.setHours(0,0,0,0);
+    monday.setHours(0, 0, 0, 0);
 
     return labels.map((label, index) => {
       const targetDay = new Date(monday);
@@ -571,7 +578,7 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
         transactions: dayTxs.length
       };
     });
-  }, [transactions, selectedMonth]);
+  }, [confirmedTransactions, selectedMonth]);
 
   const topCategories = categoryBreakdown.slice(0, 2);
   const recentTransactions = sortNewest(confirmedTransactions).slice(0, 5);
@@ -632,24 +639,12 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
     if (Platform.OS !== "android") return true;
 
     try {
-      // Guide user regarding Android 13+ Restricted Settings if permission toggles off immediately
-      Alert.alert(
-        "Permission Guide",
-        "If the switch turns OFF immediately in Android settings:\n\n1. Go to Settings -> Apps -> Pico\n2. Tap 3 dots (⋮) at top right\n3. Tap 'Allow restricted settings'\n4. Return and toggle Notification Access ON",
-        [
-          {
-            text: "Open Settings",
-            onPress: () => {
-              const RNAndroidNotificationListener = NativeModules.RNAndroidNotificationListener;
-              if (typeof RNAndroidNotificationListener?.requestPermission === "function") {
-                RNAndroidNotificationListener.requestPermission();
-              } else {
-                Linking.sendIntent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS");
-              }
-            }
-          }
-        ]
-      );
+      const RNAndroidNotificationListener = NativeModules.RNAndroidNotificationListener;
+      if (typeof RNAndroidNotificationListener?.requestPermission === "function") {
+        RNAndroidNotificationListener.requestPermission();
+      } else {
+        Linking.sendIntent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS");
+      }
 
       try {
         await PermissionsAndroid.requestMultiple([
@@ -674,7 +669,7 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
     const budgetPercent = settings.monthlyBudget > 0 ? (totalSpent / settings.monthlyBudget) * 100 : 0;
 
     if (!top) {
-      return "Add a few spends and MoneyOS will start finding patterns for you.";
+      return "Add a few spends and Pico will start finding patterns for you.";
     }
 
     // 1. Subscription Detection
@@ -938,6 +933,11 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
     setSelectedMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1));
   };
 
+  const goToCurrentMonth = () => {
+    const now = new Date();
+    setSelectedMonth(new Date(now.getFullYear(), now.getMonth(), 1));
+  };
+
   const clearAllData = () => {
     const nextCategories = defaultCategories.map((category) => ({ ...category }));
     setCategories(nextCategories);
@@ -1001,6 +1001,7 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
       unlockApp,
       nextMonth,
       previousMonth,
+      goToCurrentMonth,
       clearAllData,
       getCategoryById,
       addTransactionFromNotification,

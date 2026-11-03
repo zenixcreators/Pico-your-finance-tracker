@@ -101,7 +101,7 @@ export function predictCategoryGroup(merchant: string): string | null {
 
 export function resolveCategoryForMerchant(
   merchant: string,
-  categories: Category[],
+  categories: Array<{ id: string; name: string; emoji?: string; color?: string; monthlyBudget?: number }>,
   memoryMap: MerchantMemoryMap
 ): string {
   const norm = normalizeMerchantForComparison(merchant);
@@ -117,12 +117,18 @@ export function resolveCategoryForMerchant(
   // 2. Keyword rules dynamically mapped to user's actual categories
   const group = predictCategoryGroup(merchant);
   if (group) {
-    const matched = categories.find(
-      (c) =>
-        c.id === group ||
-        c.name.toLowerCase() === group ||
-        c.name.toLowerCase().includes(group)
-    );
+    const groupStem = group.slice(0, 4);
+    const matched = categories.find((c) => {
+      const cId = c.id.toLowerCase();
+      const cName = c.name.toLowerCase();
+      return (
+        cId === group ||
+        cId.includes(group) ||
+        cId.includes(groupStem) ||
+        cName.includes(group) ||
+        cName.includes(groupStem)
+      );
+    });
     if (matched) return matched.id;
   }
 

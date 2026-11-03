@@ -7,15 +7,16 @@ import {
   Text,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 
 import { Category, Transaction } from "@/state/MoneyStore";
-import { colors, withOpacity } from "@/theme/colors";
+import { colors } from "@/theme/colors";
 import { radius, spacing } from "@/theme/spacing";
 import { fontFamily } from "@/theme/typography";
-import { ExportFormat, generateExportData, saveAndShareExport } from "@/utils/exporterUtils";
+import { ExportFormat, generateExportData, saveAndShareExport, saveExportToDevice } from "@/utils/exporterUtils";
 
 type ExportModalProps = {
   visible: boolean;
@@ -30,6 +31,7 @@ export function ExportModal({
   transactions,
   categories,
 }: ExportModalProps) {
+  const insets = useSafeAreaInsets();
   const [format, setFormat] = useState<ExportFormat>("CSV");
 
   const exportData = useMemo(
@@ -42,16 +44,27 @@ export function ExportModal({
     setFormat(selected);
   };
 
+  const handleSaveToDevice = async () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    const saved = await saveExportToDevice(exportData.content, exportData.fileName, format);
+    if (saved) {
+      onClose();
+    }
+  };
+
   const handleExportAndShare = async () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     await saveAndShareExport(exportData.content, exportData.fileName);
     onClose();
   };
 
+  const bottomInset = Math.max(insets.bottom, 16);
+
   return (
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
       animationType="none"
       onRequestClose={onClose}
     >
@@ -75,9 +88,7 @@ export function ExportModal({
               <View style={styles.iconCircle}>
                 <Ionicons name="cloud-download-outline" size={20} color={colors.primary} />
               </View>
-
-                <Text style={styles.title}>Export history</Text>
-
+              <Text style={styles.title}>Export history</Text>
             </View>
             <Pressable onPress={onClose} style={styles.closeBtn}>
               <Ionicons name="close" size={20} color={colors.textPrimary} />
@@ -87,6 +98,7 @@ export function ExportModal({
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollBody}
+            bounces={false}
           >
             {/* Format Segmented Selector */}
             <View style={styles.formatSegmentContainer}>
@@ -98,9 +110,9 @@ export function ExportModal({
                 ]}
               >
                 <Ionicons
-                  name="document-text-outline"
+                  name="document-text"
                   size={16}
-                  color={format === "CSV" ? colors.primary : colors.textSecondary}
+                  color={format === "CSV" ? colors.primary : colors.textPrimary}
                 />
                 <Text
                   style={[
@@ -108,7 +120,7 @@ export function ExportModal({
                     format === "CSV" && styles.segmentTextSelected,
                   ]}
                 >
-                  CSV Format
+                  .CSV File
                 </Text>
               </Pressable>
 
@@ -120,9 +132,9 @@ export function ExportModal({
                 ]}
               >
                 <Ionicons
-                  name="code-working-outline"
+                  name="code-working"
                   size={16}
-                  color={format === "TXT" ? colors.primary : colors.textSecondary}
+                  color={format === "TXT" ? colors.primary : colors.textPrimary}
                 />
                 <Text
                   style={[
@@ -130,7 +142,7 @@ export function ExportModal({
                     format === "TXT" && styles.segmentTextSelected,
                   ]}
                 >
-                  Text Log
+                  .TXT File
                 </Text>
               </Pressable>
             </View>
@@ -170,33 +182,58 @@ export function ExportModal({
               <Text style={styles.previewLabel}>File Preview</Text>
               <View style={styles.previewContainer}>
                 <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.horizontalScroll}
+                  nestedScrollEnabled
+                  showsVerticalScrollIndicator={true}
+                  style={styles.previewVerticalScroll}
                 >
-                  <Text style={styles.previewCodeText} numberOfLines={10}>
-                    {exportData.preview}
-                  </Text>
+                  <ScrollView
+                    horizontal
+                    nestedScrollEnabled
+                    showsHorizontalScrollIndicator={true}
+                    contentContainerStyle={styles.previewHorizontalScroll}
+                  >
+                    <Text style={styles.previewCodeText}>
+                      {exportData.preview}
+                    </Text>
+                  </ScrollView>
                 </ScrollView>
               </View>
             </View>
           </ScrollView>
 
-          {/* Action Buttons */}
-          <View style={styles.footer}>
-            <Pressable
-              onPress={handleExportAndShare}
-              disabled={exportData.totalCount === 0}
-              style={({ pressed }) => [
-                styles.actionBtnPrimary,
-                exportData.totalCount === 0 && styles.btnDisabled,
-                pressed && { opacity: 0.85 },
-              ]}
-            >
-              <Ionicons name="share-outline" size={18} color={colors.white} />
-              <Text style={styles.actionBtnPrimaryText}>Export & Share</Text>
-            </Pressable>
+          {/* Action Buttons Footer */}
+          <View style={[styles.footer, { paddingBottom: bottomInset }]}>
+            <View style={styles.footerActionRow}>
+              <Pressable
+                onPress={handleSaveToDevice}
+                disabled={exportData.totalCount === 0}
+                style={({ pressed }) => [
+                  styles.actionBtnSecondary,
+                  exportData.totalCount === 0 && styles.btnDisabled,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Ionicons name="download-outline" size={18} color={colors.primary} />
+                <Text style={styles.actionBtnSecondaryText}>Save to device</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={handleExportAndShare}
+                disabled={exportData.totalCount === 0}
+                style={({ pressed }) => [
+                  styles.actionBtnPrimary,
+                  exportData.totalCount === 0 && styles.btnDisabled,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Ionicons name="share-outline" size={18} color={colors.white} />
+                <Text style={styles.actionBtnPrimaryText}>Share</Text>
+              </Pressable>
+            </View>
           </View>
+
+          {/* Solid White Base Extension past the bottom edge into navigation bar */}
+          <View style={styles.bottomSolidExtension} />
         </Animated.View>
       </View>
     </Modal>
@@ -205,11 +242,12 @@ export function ExportModal({
 
 const styles = StyleSheet.create({
   overlay: {
-    flex: 1,
-    backgroundColor: colors.overlay,
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
     justifyContent: "flex-end",
   },
   sheetContent: {
+    width: "100%",
     backgroundColor: colors.bgSurface,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
@@ -217,13 +255,22 @@ const styles = StyleSheet.create({
     maxHeight: "85%",
     borderTopWidth: 1,
     borderTopColor: colors.borderSubtle,
+    position: "relative",
+  },
+  bottomSolidExtension: {
+    position: "absolute",
+    bottom: -100,
+    left: 0,
+    right: 0,
+    height: 120,
+    backgroundColor: colors.bgSurface,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
+    paddingBottom: spacing.xs,
   },
   headerTitleRow: {
     flexDirection: "row",
@@ -254,8 +301,8 @@ const styles = StyleSheet.create({
   },
   scrollBody: {
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    gap: spacing.md,
+    paddingVertical: spacing.sm,
+    gap: spacing.sm,
   },
   formatSegmentContainer: {
     flexDirection: "row",
@@ -270,7 +317,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    paddingVertical: 10,
+    paddingVertical: 9,
     borderRadius: radius.pill,
   },
   segmentOptionSelected: {
@@ -279,9 +326,9 @@ const styles = StyleSheet.create({
     borderColor: colors.borderSubtle,
   },
   segmentText: {
-    fontFamily: fontFamily.body,
+    fontFamily: fontFamily.bodyMedium,
     fontSize: 13,
-    color: colors.textSecondary,
+    color: colors.textPrimary,
   },
   segmentTextSelected: {
     fontFamily: fontFamily.bodyMedium,
@@ -290,13 +337,15 @@ const styles = StyleSheet.create({
   summaryCard: {
     backgroundColor: colors.bgElevated,
     borderRadius: radius.md,
-    padding: spacing.md,
-    gap: 10,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    gap: 8,
   },
   summaryRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    paddingVertical: 2,
   },
   summaryLabel: {
     fontFamily: fontFamily.body,
@@ -314,7 +363,7 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   previewSection: {
-    gap: 6,
+    gap: 4,
   },
   previewLabel: {
     fontFamily: fontFamily.bodyMedium,
@@ -327,9 +376,12 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
-    maxHeight: 140,
+    height: 130,
   },
-  horizontalScroll: {
+  previewVerticalScroll: {
+    flex: 1,
+  },
+  previewHorizontalScroll: {
     paddingRight: 16,
   },
   previewCodeText: {
@@ -341,23 +393,42 @@ const styles = StyleSheet.create({
   footer: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
-    paddingBottom: spacing.xl,
     backgroundColor: colors.bgSurface,
     borderTopWidth: 1,
     borderTopColor: colors.borderSubtle,
   },
-  actionBtnPrimary: {
+  footerActionRow: {
+    flexDirection: "row",
+    gap: 12,
+  },
+  actionBtnSecondary: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: 6,
+    backgroundColor: colors.primaryContainer,
+    paddingVertical: 13,
+    borderRadius: radius.pill,
+  },
+  actionBtnSecondaryText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+    color: colors.primary,
+  },
+  actionBtnPrimary: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
     backgroundColor: colors.primary,
-    paddingVertical: 14,
+    paddingVertical: 13,
     borderRadius: radius.pill,
   },
   actionBtnPrimaryText: {
     fontFamily: fontFamily.bodyMedium,
-    fontSize: 15,
+    fontSize: 14,
     color: colors.white,
   },
   btnDisabled: {

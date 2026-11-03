@@ -781,7 +781,7 @@ const styles = StyleSheet.create({
   },
   statCard: {
     flex: 1,
-    backgroundColor: colors.bgSurface,
+    backgroundColor: colors.bgSurfaceSubtle,
     borderRadius: radius["2xl"],
     padding: spacing.lg,
     borderWidth: 1,

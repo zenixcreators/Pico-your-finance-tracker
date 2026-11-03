@@ -22,9 +22,6 @@ jest.mock("../notifeeSafe", () => ({
   },
 }));
 
-jest.mock("@/widgets/pushWidgetPayload", () => ({
-  pushWidgetPayload: jest.fn(async () => {}),
-}));
 
 jest.mock("@/state/merchantMemory", () => ({
   recordMerchantUsage: jest.fn(async () => {}),
@@ -63,8 +60,8 @@ describe("Phase 2: Notification Action Handlers & Formatting", () => {
     await postPendingPaymentNotification(baseTx);
 
     const call = notifee.displayNotification.mock.calls.slice(-1)[0][0];
-    expect(call.title).toBe("Detected ₹1,20,000");
-    expect(call.body).toBe("Swiggy · tap to confirm");
+    expect(call.title).toBe("Payment detected");
+    expect(call.body).toBe("₹1,20,000 at Swiggy");
     expect(call.android.channelId).toBe("pico_pending_v2");
 
     expect(call.title).not.toMatch(/\b\d{4,}\b/);
@@ -94,7 +91,6 @@ describe("Phase 2: Notification Action Handlers & Formatting", () => {
 
   test("Confirm twice is one state change and idempotent; Confirm adds amount to totals and fires telemetry & event", async () => {
     const { recordMerchantUsage } = require("@/state/merchantMemory");
-    const { pushWidgetPayload } = require("@/widgets/pushWidgetPayload");
     const { DeviceEventEmitter } = require("react-native");
     const emitSpy = jest.spyOn(DeviceEventEmitter, "emit");
 
@@ -112,7 +108,6 @@ describe("Phase 2: Notification Action Handlers & Formatting", () => {
     expect(confirmedSpending).toHaveLength(1);
     expect(confirmedSpending[0].amount).toBe(120000);
 
-    expect(pushWidgetPayload).toHaveBeenCalled();
     expect(emitSpy).toHaveBeenCalledWith("pico:transactionAdded", expect.objectContaining({ id: baseTx.id }));
 
     emitSpy.mockRestore();

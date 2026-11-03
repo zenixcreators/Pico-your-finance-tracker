@@ -1,15 +1,16 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withTiming,
+  withDelay,
   useReducedMotion,
 } from "react-native-reanimated";
 
 import { colors } from "@/theme/colors";
 import { radius } from "@/theme/spacing";
-import { animationTokens } from "@/theme/animation";
+import { easing } from "@/animations/motion";
 
 type CategoryRowProgressBarProps = {
   spent: number;
@@ -19,16 +20,26 @@ type CategoryRowProgressBarProps = {
 export function CategoryRowProgressBar({ spent, budget }: CategoryRowProgressBarProps) {
   const reduceMotion = useReducedMotion();
   const progressAnim = useSharedValue(0);
+  const isMounted = useRef(false);
 
   const ratio = budget > 0 ? spent / budget : 0;
   const clampedRatio = Math.min(1, Math.max(0, ratio));
 
   useEffect(() => {
-    const duration = reduceMotion ? 0 : 400; // 400ms duration
-    progressAnim.value = withTiming(clampedRatio, {
-      duration,
-      easing: animationTokens.easing,
-    });
+    if (reduceMotion) {
+      progressAnim.value = clampedRatio;
+      return;
+    }
+    if (!isMounted.current) {
+      isMounted.current = true;
+      progressAnim.value = 0;
+      progressAnim.value = withDelay(
+        150,
+        withTiming(clampedRatio, { duration: 600, easing })
+      );
+    } else {
+      progressAnim.value = withTiming(clampedRatio, { duration: 400, easing });
+    }
   }, [clampedRatio, reduceMotion]);
 
   // Determine fill color

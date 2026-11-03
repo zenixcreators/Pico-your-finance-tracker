@@ -44,7 +44,6 @@ describe("Phase 1: processNotification Unit & Integration Tests", () => {
     merchantMemory: { getMap: async () => ({}) },
     notifier: { postPendingNotification: jest.fn(), cancelNotification: jest.fn() },
     logger: { log: jest.fn() },
-    widgets: { updateTelemetry: jest.fn(async () => 0) },
     events: { emitTransactionAdded: jest.fn() },
     ownPackageName: "com.pico.app",
     isDebug: false,
@@ -69,7 +68,7 @@ describe("Phase 1: processNotification Unit & Integration Tests", () => {
     expect(mockRepo.ensureMigrated).toHaveBeenCalled();
   });
 
-  test("calls widgets.updateTelemetry and events.emitTransactionAdded on save", async () => {
+  test("emits transaction-added event on save", async () => {
     const payload = {
       app: "PhonePe",
       packageName: "com.phonepe.app",
@@ -80,7 +79,6 @@ describe("Phase 1: processNotification Unit & Integration Tests", () => {
     };
 
     await processNotification(mockDeps, payload);
-    expect(mockDeps.widgets.updateTelemetry).toHaveBeenCalled();
     expect(mockDeps.events.emitTransactionAdded).toHaveBeenCalled();
   });
 

@@ -52,7 +52,7 @@ export function DebugLogsScreen({ onBack }: { onSelect?: (val: any) => void; onB
     try {
       await Share.share({
         message: logs,
-        title: "MoneyOS Diagnostic Logs"
+        title: "Pico Diagnostic Logs"
       });
     } catch (error) {
       console.error(error);

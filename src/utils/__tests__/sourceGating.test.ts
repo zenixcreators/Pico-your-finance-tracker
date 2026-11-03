@@ -16,7 +16,7 @@ describe("Phase 1: Source Gating & App Allowlist/Denylist", () => {
     expect(isPackageAllowed("com.facebook.katana")).toBe(false);
   });
 
-  test("ignores MoneyOS's own package (com.pico.app) to prevent self-capture loops", () => {
+  test("ignores Pico's own package (com.pico.app) to prevent self-capture loops", () => {
     expect(isOwnAppPackage("com.pico.app", "com.pico.app")).toBe(true);
     expect(isOwnAppPackage("com.phonepe.app", "com.pico.app")).toBe(false);
     expect(isOwnAppPackage("com.example.picobank", "com.pico.app")).toBe(false); // Does NOT ignore substring

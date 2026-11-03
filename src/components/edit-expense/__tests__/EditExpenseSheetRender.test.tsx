@@ -25,9 +25,6 @@ jest.mock("@/state/merchantMemory", () => ({
   recordMerchantUsage: jest.fn(async () => {}),
 }));
 
-jest.mock("@/widgets/pushWidgetPayload", () => ({
-  pushWidgetPayload: jest.fn(async () => {}),
-}));
 
 describe("Phase 2: EditExpenseSheet Component Rendering & Accessibility", () => {
   const mockTx: Transaction = {

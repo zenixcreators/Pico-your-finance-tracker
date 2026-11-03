@@ -1,22 +1,15 @@
-const DENIED_PACKAGES = new Set([
-  "com.whatsapp",
-  "com.whatsapp.w4b",
-  "org.telegram.messenger",
-  "com.instagram.android",
-  "com.facebook.katana",
-  "com.facebook.orca",
-  "com.snapchat.android",
-  "com.slack",
-  "com.discord",
-  "com.twitter.android",
-]);
+import { MONITORED_PACKAGES_SET, DENIED_PACKAGES_SET } from "@/config/allowedPackages";
 
-export function isPackageAllowed(packageName: string, isDebug: boolean = false): boolean {
+export function isPackageAllowed(
+  packageName: string,
+  isDebug: boolean = false,
+  customMonitoredPackages?: string[]
+): boolean {
   if (!packageName) return false;
   const norm = packageName.trim().toLowerCase();
 
   // Explicitly deny chat and social media apps
-  if (DENIED_PACKAGES.has(norm)) {
+  if (DENIED_PACKAGES_SET.has(norm)) {
     return false;
   }
 
@@ -25,25 +18,13 @@ export function isPackageAllowed(packageName: string, isDebug: boolean = false):
     return true;
   }
 
-  // Allow any SMS app, bank app, or payment/wallet app
-  if (
-    norm.includes("messaging") ||
-    norm.includes("mms") ||
-    norm.includes("sms") ||
-    norm.includes("bank") ||
-    norm.includes("upi") ||
-    norm.includes("pay") ||
-    norm.includes("paisa") ||
-    norm.includes("wallet") ||
-    norm.includes("cred") ||
-    norm.includes("money") ||
-    norm.includes("slice") ||
-    norm.includes("truecaller") ||
-    norm.includes("one97") ||
-    norm.includes("phonepe") ||
-    norm.includes("nfc.phone") ||
-    norm.includes("dreamplug")
-  ) {
+  // Exact match against monitored packages set
+  if (MONITORED_PACKAGES_SET.has(norm)) {
+    return true;
+  }
+
+  // User-extendable custom monitored packages
+  if (customMonitoredPackages && customMonitoredPackages.some((p) => p.trim().toLowerCase() === norm)) {
     return true;
   }
 

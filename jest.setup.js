@@ -42,3 +42,4 @@ jest.mock("@notifee/react-native", () => ({
   onBackgroundEvent: jest.fn(),
   onForegroundEvent: jest.fn(),
 }));
+

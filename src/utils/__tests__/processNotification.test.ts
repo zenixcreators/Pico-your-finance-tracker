@@ -44,7 +44,6 @@ describe("Phase 1: Process Notification Integration Engine", () => {
     merchantMemory: { getMap: async () => ({}) },
     notifier: { postPendingNotification: jest.fn(), cancelNotification: jest.fn() },
     logger: { log: jest.fn() },
-    widgets: { updateTelemetry: jest.fn(async () => 0) },
     events: { emitTransactionAdded: jest.fn() },
     ownPackageName: "com.pico.app",
     isDebug: true,
@@ -89,7 +88,7 @@ describe("Phase 1: Process Notification Integration Engine", () => {
     expect(savedTxs).toHaveLength(0);
   });
 
-  test("notification from MoneyOS's own package -> ignored to prevent self-loop", async () => {
+  test("notification from Pico's own package -> ignored to prevent self-loop", async () => {
     const payload = {
       app: "Pico",
       packageName: "com.pico.app",

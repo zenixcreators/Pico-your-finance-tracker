@@ -31,6 +31,6 @@ describe("Phase 3: Deep Link Parser Rules", () => {
   test("ignores invalid or unknown schemes/paths", () => {
     expect(parseDeepLink("https://google.com")).toBeNull();
     expect(parseDeepLink("pico://unknown_route")).toBeNull();
-    expect(parseDeepLink("moneyos://edit/123")).toBeNull(); // Wrong scheme moneyos
+    expect(parseDeepLink("moneyos://edit/123")).toBeNull(); // Legacy wrong scheme
   });
 });

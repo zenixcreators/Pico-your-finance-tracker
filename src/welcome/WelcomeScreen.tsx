@@ -1,36 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AccessibilityInfo, Animated, LayoutChangeEvent, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import Svg, { Circle, Defs, G, RadialGradient, Rect, Stop } from "react-native-svg";
-import Animated, {
-  Easing,
-  interpolate,
-  runOnJS,
-  useAnimatedProps,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withDelay,
-  withRepeat,
-  withSequence,
-  withTiming,
-} from "react-native-reanimated";
-import type { SharedValue } from "react-native-reanimated";
 import { useMoneyStore } from "@/state/MoneyStore";
-import { colors, categoryColors, withOpacity } from "@/theme/colors";
+import { colors, withOpacity } from "@/theme/colors";
 import { fontFamily } from "@/theme/typography";
 import {
   getGreeting,
   getWelcomeLayout,
-  getWelcomeTiming,
+  markWelcomeShown,
   selectWelcomeCategories,
 } from "./welcomeState";
 
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
-const ease = Easing.bezier(0.2, 0, 0, 1);
-const circumference = 113.1;
 const angles = [-120, -60, 0, 40, 140, 180];
+const circumference = 113.097;
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+const easing = (t: number) => t;
+
+function reveal(value: Animated.Value, delay: number, duration: number, native = true) {
+  Animated.sequence([
+    Animated.timing(value, { toValue: 0, duration: 1, useNativeDriver: native }),
+    Animated.delay(delay),
+    Animated.timing(value, { toValue: 1, duration, easing, useNativeDriver: native }),
+  ]).start();
+}
 
 type Props = {
   userName: string;
@@ -42,43 +36,52 @@ export function WelcomeScreen({ userName, onReady, onFinished }: Props) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { categories, categoryBreakdown } = useMoneyStore();
-  const reducedMotion = useReducedMotion();
   const layout = getWelcomeLayout(width, height, insets.bottom);
 
-  // Background Blobs shared values for floating ambient movement
-  const blob1X = useSharedValue(0);
-  const blob1Y = useSharedValue(0);
-  const blob2X = useSharedValue(0);
-  const blob2Y = useSharedValue(0);
+  // Background Ambient Blobs Floating Shared Values
+  const blob1X = useRef(new Animated.Value(0)).current;
+  const blob1Y = useRef(new Animated.Value(0)).current;
+  const blob2X = useRef(new Animated.Value(0)).current;
+  const blob2Y = useRef(new Animated.Value(0)).current;
 
-  // Shared values
-  const arc = [useSharedValue(0), useSharedValue(0), useSharedValue(0), useSharedValue(0)];
-  const coinProgress = useSharedValue(0);
-  const nameProgress = useSharedValue(0);
-  const greetingProgress = useSharedValue(0);
-  const footerProgress = useSharedValue(0);
-  const hintProgress = useSharedValue(0);
-  const exitProgress = useSharedValue(0);
+  // Ring Arc Animations (0 -> 1)
+  const arc0 = useRef(new Animated.Value(0)).current;
+  const arc1 = useRef(new Animated.Value(0)).current;
+  const arc2 = useRef(new Animated.Value(0)).current;
+  const arc3 = useRef(new Animated.Value(0)).current;
 
-  const ripple = [useSharedValue(0), useSharedValue(0), useSharedValue(0)];
-  const tileProgress = [
-    useSharedValue(0),
-    useSharedValue(0),
-    useSharedValue(0),
-    useSharedValue(0),
-    useSharedValue(0),
-    useSharedValue(0),
-  ];
-  const bobProgress = [
-    useSharedValue(0),
-    useSharedValue(0),
-    useSharedValue(0),
-    useSharedValue(0),
-    useSharedValue(0),
-    useSharedValue(0),
-  ];
+  // Element Animations
+  const coinProgress = useRef(new Animated.Value(0)).current;
+  const nameProgress = useRef(new Animated.Value(0)).current;
+  const greetingProgress = useRef(new Animated.Value(0)).current;
+  const footerProgress = useRef(new Animated.Value(0)).current;
+  const hintProgress = useRef(new Animated.Value(0)).current;
+  const exitProgress = useRef(new Animated.Value(0)).current;
+
+  // Ripples
+  const ripple0 = useRef(new Animated.Value(0)).current;
+  const ripple1 = useRef(new Animated.Value(0)).current;
+  const ripple2 = useRef(new Animated.Value(0)).current;
+
+  // Orbit Tiles
+  const tile0 = useRef(new Animated.Value(0)).current;
+  const tile1 = useRef(new Animated.Value(0)).current;
+  const tile2 = useRef(new Animated.Value(0)).current;
+  const tile3 = useRef(new Animated.Value(0)).current;
+  const tile4 = useRef(new Animated.Value(0)).current;
+  const tile5 = useRef(new Animated.Value(0)).current;
+
+  // Orbit Tile Bobbing
+  const bob0 = useRef(new Animated.Value(0)).current;
+  const bob1 = useRef(new Animated.Value(0)).current;
+  const bob2 = useRef(new Animated.Value(0)).current;
+  const bob3 = useRef(new Animated.Value(0)).current;
+  const bob4 = useRef(new Animated.Value(0)).current;
+  const bob5 = useRef(new Animated.Value(0)).current;
 
   const exiting = useRef(false);
+  const firstLayout = useRef(false);
+  const [layoutReady, setLayoutReady] = useState(false);
   const greeting = useMemo(() => getGreeting(new Date().getHours(), userName), [userName]);
   const selectedCategories = useMemo(
     () => selectWelcomeCategories(categories, categoryBreakdown),
@@ -88,188 +91,172 @@ export function WelcomeScreen({ userName, onReady, onFinished }: Props) {
   const finish = useCallback(() => {
     if (exiting.current) return;
     exiting.current = true;
-    const exitDuration = getWelcomeTiming(reducedMotion).exit;
-    exitProgress.value = withTiming(1, { duration: exitDuration, easing: ease }, (done) => {
-      if (done) runOnJS(onFinished)();
+    Animated.timing(exitProgress, { toValue: 1, duration: 250, easing, useNativeDriver: true }).start(
+      ({ finished }) => {
+        if (finished) onFinished();
+      }
+    );
+  }, [exitProgress, onFinished]);
+
+  const handleLayout = useCallback((event: LayoutChangeEvent) => {
+    if (!firstLayout.current && event.nativeEvent.layout.width > 0 && event.nativeEvent.layout.height > 0) {
+      firstLayout.current = true;
+      setLayoutReady(true);
+      markWelcomeShown();
+    }
+  }, [onReady]);
+
+  // Some Android view hierarchies do not dispatch onLayout for an absolute-fill
+  // Pressable consistently. A frame-mounted fallback keeps the welcome from
+  // getting stuck with all animated values at zero.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (firstLayout.current) return;
+      firstLayout.current = true;
+      setLayoutReady(true);
+      markWelcomeShown();
     });
-  }, [exitProgress, onFinished, reducedMotion]);
+    return () => cancelAnimationFrame(frame);
+  }, [onReady]);
 
   useEffect(() => {
-    onReady();
+    if (!layoutReady) return;
+
     const cleanName = userName ? userName.trim() : "";
     AccessibilityInfo.announceForAccessibility(cleanName ? `Welcome, ${cleanName}` : "Welcome");
 
-    if (reducedMotion) {
-      arc.forEach((v) => { v.value = 1; });
-      coinProgress.value = 1;
-      nameProgress.value = 1;
-      greetingProgress.value = 1;
-      footerProgress.value = 1;
-      hintProgress.value = 1;
-      tileProgress.forEach((v) => { v.value = 1; });
-      bobProgress.forEach((v) => { v.value = 0; });
-      ripple.forEach((v) => { v.value = 1; });
-    } else {
-      // Floating ambient background blobs (b1 and b2 keyframes)
-      blob1X.value = withRepeat(
-        withSequence(
-          withTiming(26, { duration: 3000, easing: Easing.inOut(Easing.ease) }),
-          withTiming(0, { duration: 3000, easing: Easing.inOut(Easing.ease) })
-        ),
-        -1,
-        true
-      );
-      blob1Y.value = withRepeat(
-        withSequence(
-          withTiming(20, { duration: 3000, easing: Easing.inOut(Easing.ease) }),
-          withTiming(0, { duration: 3000, easing: Easing.inOut(Easing.ease) })
-        ),
-        -1,
-        true
-      );
-      blob2X.value = withRepeat(
-        withSequence(
-          withTiming(-24, { duration: 3000, easing: Easing.inOut(Easing.ease) }),
-          withTiming(0, { duration: 3000, easing: Easing.inOut(Easing.ease) })
-        ),
-        -1,
-        true
-      );
-      blob2Y.value = withRepeat(
-        withSequence(
-          withTiming(-18, { duration: 3000, easing: Easing.inOut(Easing.ease) }),
-          withTiming(0, { duration: 3000, easing: Easing.inOut(Easing.ease) })
-        ),
-        -1,
-        true
-      );
+    // Start immediately after the first mounted layout; do not add another
+    // requestAnimationFrame here, since that creates a visible launch pause.
+    {
+      // Reset the visible first frame before scheduling the staged sequence.
+      // Initial values remain complete so a renderer cannot expose a blank screen.
+      [arc0, arc1, arc2, arc3, coinProgress, nameProgress, greetingProgress, footerProgress, hintProgress,
+        ripple0, ripple1, ripple2, tile0, tile1, tile2, tile3, tile4, tile5].forEach((value) => value.setValue(0));
 
-      // Ring arcs: 250ms, staggered 170ms, 550ms duration
-      arc.forEach((v, i) => {
-        v.value = withDelay(250 + i * 170, withTiming(1, { duration: 550, easing: ease }));
+      // Hide the native splash only after the animated composition is prepared
+      // at frame zero. This prevents the finished fallback frame from flashing.
+      onReady();
+
+      // 1. Floating Ambient Blobs
+      const float = (value: Animated.Value, toValue: number) =>
+        Animated.loop(Animated.sequence([
+          Animated.timing(value, { toValue, duration: 3000, easing, useNativeDriver: true }),
+          Animated.timing(value, { toValue: 0, duration: 3000, easing, useNativeDriver: true }),
+        ])).start();
+      float(blob1X, 26); float(blob1Y, 20); float(blob2X, -24); float(blob2Y, -18);
+
+      // 2. Ripples (100ms start, staggered 550ms)
+      reveal(ripple0, 50, 1400);
+      reveal(ripple1, 400, 1400);
+      reveal(ripple2, 750, 1400);
+
+      // 3. Coin first, then four independent color segments radiate outward.
+      reveal(coinProgress, 80, 300);
+      reveal(arc0, 300, 400);
+      reveal(arc1, 420, 400);
+      reveal(arc2, 540, 400);
+      reveal(arc3, 660, 400);
+
+      // 4. Skip Hint (700ms)
+      reveal(hintProgress, 500, 250);
+
+      // 5. Category Orbit Tiles Pop-in & Bobbing (1500ms start, staggered 120ms)
+      const tiles = [tile0, tile1, tile2, tile3, tile4, tile5];
+      const bobs = [bob0, bob1, bob2, bob3, bob4, bob5];
+      tiles.forEach((t, i) => {
+        reveal(t, 900 + i * 80, 350);
+        Animated.loop(Animated.sequence([
+          Animated.delay(900 + i * 200),
+          Animated.timing(bobs[i], { toValue: -6, duration: 1500, easing, useNativeDriver: true }),
+          Animated.timing(bobs[i], { toValue: 6, duration: 1500, easing, useNativeDriver: true }),
+        ])).start();
       });
 
-      // Ripples: 100ms, 650ms, 1200ms, 2200ms duration
-      ripple.forEach((v, i) => {
-        v.value = withDelay(100 + i * 550, withTiming(1, { duration: 2200, easing: ease }));
-      });
+      // 7. App Name (1400ms)
+      reveal(nameProgress, 850, 350);
 
-      // Skip hint: 700ms
-      hintProgress.value = withDelay(700, withTiming(1, { duration: 400, easing: ease }));
+      // 8. Greeting (1600ms)
+      reveal(greetingProgress, 1050, 350);
 
-      // Coin: 950ms (scale 0 -> 1.12 -> 1 over 500ms)
-      coinProgress.value = withDelay(950, withTiming(1, { duration: 500, easing: ease }));
-
-      // Orbit Tiles: 1100ms, staggered 120ms, 500ms duration + bobbing up/down 6px on 3s loop
-      tileProgress.forEach((v, i) => {
-        v.value = withDelay(1100 + i * 120, withTiming(1, { duration: 500, easing: ease }));
-        bobProgress[i].value = withDelay(
-          1100 + i * 350,
-          withRepeat(
-            withSequence(
-              withTiming(-6, { duration: 1500, easing: ease }),
-              withTiming(6, { duration: 1500, easing: ease })
-            ),
-            -1,
-            true
-          )
-        );
-      });
-
-      // Name: 1400ms (fade + rise 12px over 500ms)
-      nameProgress.value = withDelay(1400, withTiming(1, { duration: 500, easing: ease }));
-
-      // Greeting: 1600ms (fade + rise 12px over 500ms)
-      greetingProgress.value = withDelay(1600, withTiming(1, { duration: 500, easing: ease }));
-
-      // Footer: 1950ms (fade + rise 10px over 500ms)
-      footerProgress.value = withDelay(1950, withTiming(1, { duration: 500, easing: ease }));
+      // 9. Footer Line (1950ms)
+      reveal(footerProgress, 1350, 350);
     }
 
-    const timer = setTimeout(finish, getWelcomeTiming(reducedMotion).hold);
-    return () => clearTimeout(timer);
+    // Automatic exit after 3000ms
+    const exitTimer = setTimeout(finish, 2000);
+
+    return () => {
+      clearTimeout(exitTimer);
+    };
   }, [
-    arc,
+    arc0,
+    arc1,
+    arc2,
+    arc3,
     blob1X,
     blob1Y,
     blob2X,
     blob2Y,
-    bobProgress,
+    bob0,
+    bob1,
+    bob2,
+    bob3,
+    bob4,
+    bob5,
     coinProgress,
     finish,
     footerProgress,
     greetingProgress,
     hintProgress,
     nameProgress,
-    onReady,
-    reducedMotion,
-    ripple,
-    tileProgress,
+    layoutReady,
+    ripple0,
+    ripple1,
+    ripple2,
+    tile0,
+    tile1,
+    tile2,
+    tile3,
+    tile4,
+    tile5,
     userName,
   ]);
 
-  // Ambient Blob Animated Styles
-  const blob1Style = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: blob1X.value },
-      { translateY: blob1Y.value },
-    ],
-  }));
+  // Ambient Blobs Animated Styles
+  const blob1Style = { transform: [{ translateX: blob1X }, { translateY: blob1Y }] };
+  const blob2Style = { transform: [{ translateX: blob2X }, { translateY: blob2Y }] };
+  const groupExitStyle = {
+    opacity: exitProgress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+    transform: [{ scale: exitProgress.interpolate({ inputRange: [0, 1], outputRange: [1, 1.04] }) }],
+  };
 
-  const blob2Style = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: blob2X.value },
-      { translateY: blob2Y.value },
-    ],
-  }));
+  // Arc Segment Animated Styles (rotate & scale reveal)
+  const arcStyle0 = { opacity: arc0 };
 
-  // Animated styles
-  const groupStyle = useAnimatedStyle(() => ({
-    opacity: 1 - exitProgress.value,
-    transform: [{ scale: interpolate(exitProgress.value, [0, 1], [1, 1.04]) }],
-  }));
+  const arcStyle1 = { opacity: arc1 };
 
-  const coinStyle = useAnimatedStyle(() => ({
-    opacity: coinProgress.value,
-    transform: [{ scale: interpolate(coinProgress.value, [0, 0.6, 1], [0, 1.12, 1]) }],
-  }));
+  const arcStyle2 = { opacity: arc2 };
 
-  const nameStyle = useAnimatedStyle(() => ({
-    opacity: nameProgress.value,
-    transform: [{ translateY: interpolate(nameProgress.value, [0, 1], [12, 0]) }],
-  }));
+  const arcStyle3 = { opacity: arc3 };
 
-  const greetingStyle = useAnimatedStyle(() => ({
-    opacity: greetingProgress.value,
-    transform: [{ translateY: interpolate(greetingProgress.value, [0, 1], [12, 0]) }],
-  }));
+  const arcStyles = [arcStyle0, arcStyle1, arcStyle2, arcStyle3];
+  const coinStyle = { opacity: coinProgress, transform: [{ scale: coinProgress.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 1.15, 1] }) }] };
 
-  const footerStyle = useAnimatedStyle(() => ({
-    opacity: footerProgress.value,
-    transform: [{ translateY: interpolate(footerProgress.value, [0, 1], [10, 0]) }],
-  }));
+  const nameStyle = { opacity: nameProgress, transform: [{ translateY: nameProgress.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] };
 
-  const hintStyle = useAnimatedStyle(() => ({
-    opacity: hintProgress.value,
-  }));
+  const greetingStyle = { opacity: greetingProgress, transform: [{ translateY: greetingProgress.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] };
 
-  // Ring arc animated props
-  const arcProps0 = useAnimatedProps(() => ({
-    strokeDashoffset: interpolate(arc[0].value, [0, 1], [circumference, 89.1]),
-  }));
-  const arcProps1 = useAnimatedProps(() => ({
-    strokeDashoffset: interpolate(arc[1].value, [0, 1], [circumference, 89.1]),
-  }));
-  const arcProps2 = useAnimatedProps(() => ({
-    strokeDashoffset: interpolate(arc[2].value, [0, 1], [circumference, 89.1]),
-  }));
-  const arcProps3 = useAnimatedProps(() => ({
-    strokeDashoffset: interpolate(arc[3].value, [0, 1], [circumference, 89.1]),
-  }));
-  const arcProps = [arcProps0, arcProps1, arcProps2, arcProps3];
+  const footerStyle = { opacity: footerProgress, transform: [{ translateY: footerProgress.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] };
+
+  const hintStyle = { opacity: hintProgress };
+
+  const ripplesValues = [ripple0, ripple1, ripple2];
+  const tilesValues = [tile0, tile1, tile2, tile3, tile4, tile5];
+  const bobsValues = [bob0, bob1, bob2, bob3, bob4, bob5];
 
   return (
     <Pressable
+      onLayout={handleLayout}
       style={styles.root}
       onPress={finish}
       accessibilityRole="button"
@@ -324,11 +311,11 @@ export function WelcomeScreen({ userName, onReady, onFinished }: Props) {
             left: (width - (layout.orbit * 2 + layout.tile)) / 2,
             top: layout.centerY - layout.ring / 2,
           },
-          groupStyle,
+          groupExitStyle,
         ]}
         accessible={false}
       >
-        {/* Ring Box (Ripples + Ring + Coin) */}
+        {/* Ring Box (Ripples + Google 4-Color Ring + Rupee Coin) */}
         <View
           style={[
             styles.ringBox,
@@ -339,36 +326,41 @@ export function WelcomeScreen({ userName, onReady, onFinished }: Props) {
             },
           ]}
         >
-          {ripple.map((v, i) => (
+          {ripplesValues.map((v, i) => (
             <Ripple key={i} value={v} size={layout.ring} />
           ))}
 
-          <Animated.View style={[styles.ring, { width: layout.ring, height: layout.ring }]}>
-            <Svg width={layout.ring} height={layout.ring} viewBox="0 0 44 44">
-              <G x={22} y={22}>
-                {[
-                  ["#4285F4", -90],
-                  ["#EA4335", 0],
-                  ["#FBBC04", 90],
-                  ["#34A853", 180],
-                ].map(([color, rotation], i) => (
-                  <G key={String(color)} rotation={rotation as number} origin="0,0">
-                    <AnimatedCircle
-                      cx={0}
-                      cy={0}
-                      r={18}
-                      fill="none"
-                      stroke={color as string}
-                      strokeWidth={3.2}
-                      strokeLinecap="round"
-                      strokeDasharray="24 89.1"
-                      animatedProps={arcProps[i]}
-                    />
+          {/* Google 4-Color Animated Ring with 4 Animated Arc Segment Views */}
+          <View style={[styles.ring, { width: layout.ring, height: layout.ring }]}>
+            {[
+              ["#4285F4", -90],
+              ["#EA4335", 0],
+              ["#FBBC04", 90],
+              ["#34A853", 180],
+            ].map(([color, rotation], i) => (
+              <Animated.View
+                key={String(color)}
+                style={[StyleSheet.absoluteFill, arcStyles[i]]}
+              >
+                <Svg width={layout.ring} height={layout.ring} viewBox="0 0 44 44">
+                  <G x={22} y={22}>
+                    <G rotation={rotation as number} origin="0,0">
+                      <AnimatedCircle
+                        cx={0}
+                        cy={0}
+                        r={18}
+                        fill="none"
+                        stroke={color as string}
+                        strokeWidth={3.6}
+                        strokeLinecap="round"
+                        strokeDasharray="24 89.097"
+                      />
+                    </G>
                   </G>
-                ))}
-              </G>
-            </Svg>
-          </Animated.View>
+                </Svg>
+              </Animated.View>
+            ))}
+          </View>
 
           {/* White Coin with Rupee Symbol */}
           <Animated.View
@@ -394,8 +386,8 @@ export function WelcomeScreen({ userName, onReady, onFinished }: Props) {
               left={left}
               top={top}
               size={layout.tile}
-              progress={tileProgress[i]}
-              bob={bobProgress[i]}
+              progress={tilesValues[i]}
+              bob={bobsValues[i]}
             />
           );
         })}
@@ -413,7 +405,7 @@ export function WelcomeScreen({ userName, onReady, onFinished }: Props) {
         </Animated.View>
       </Animated.View>
 
-      {/* Footer Line */}
+      {/* Privacy Footer Line */}
       <Animated.View
         style={[styles.footer, { bottom: layout.footerBottom }, footerStyle]}
       >
@@ -427,11 +419,11 @@ export function WelcomeScreen({ userName, onReady, onFinished }: Props) {
   );
 }
 
-function Ripple({ value, size }: { value: SharedValue<number>; size: number }) {
-  const style = useAnimatedStyle(() => ({
-    opacity: interpolate(value.value, [0, 0.1, 1], [0, 0.45, 0]),
-    transform: [{ scale: interpolate(value.value, [0, 1], [0.5, 2.3]) }],
-  }));
+function Ripple({ value, size }: { value: Animated.Value; size: number }) {
+  const style = {
+    opacity: value.interpolate({ inputRange: [0, 0.1, 1], outputRange: [0, 0.45, 0] }),
+    transform: [{ scale: value.interpolate({ inputRange: [0, 1], outputRange: [0.5, 2.3] }) }],
+  };
   return (
     <Animated.View
       accessible={false}
@@ -456,16 +448,16 @@ function Tile({
   left: number;
   top: number;
   size: number;
-  progress: SharedValue<number>;
-  bob: SharedValue<number>;
+  progress: Animated.Value;
+  bob: Animated.Value;
 }) {
-  const style = useAnimatedStyle(() => ({
-    opacity: progress.value,
+  const style = {
+    opacity: progress,
     transform: [
-      { translateY: bob.value },
-      { scale: interpolate(progress.value, [0, 1], [0, 1]) },
+      { translateY: bob },
+      { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }) },
     ],
-  }));
+  };
   return (
     <Animated.View
       accessible={false}
@@ -549,7 +541,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 16,
     borderWidth: 1,
-    justify.content: "center",
+    justifyContent: "center",
     position: "absolute",
   },
   name: {

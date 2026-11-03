@@ -10,6 +10,7 @@ export type ParsedTransaction = {
   merchantConfidence: MerchantConfidence;
   confidence: number; // Numeric confidence between 0 and 1
   amountAmbiguous?: boolean;
+  matchedOnlyNewVerb?: boolean;
 };
 
 export type ParsedRefund = {
@@ -35,6 +36,7 @@ const BANK_APPS = [
   "com.hdfcbank.android",
   "com.csam.icici.mobile.otpro.android",
   "com.icicibank.mobile",
+  "com.icicibank.mobilebanking",
   "com.msf.kbank.mobile",
   "com.kotak.mbanking",
   "com.axis.mobile",
@@ -73,12 +75,13 @@ const SMS_APPS = [
   "com.motorola.messaging"
 ];
 
-// Explicitly EXCLUDES chat apps like WhatsApp
 const PAYMENT_APPS = [
   "com.google.android.apps.nbu.paisa.user",
+  "com.google.android.apps.nfc.phone",
   "com.phonepe.app",
   "net.one97.paytm",
   "com.cred.club",
+  "com.dreamplug.credapp",
   "in.org.npci.upiapp",
   "in.amazon.mShop.android.shopping",
   "com.amazon.mShop.android.shopping",
@@ -88,14 +91,15 @@ const PAYMENT_APPS = [
   "com.fampay.in",
   "com.tatadigital.tcp",
   "com.samsung.android.spay",
-  "com.myairtelapp"
+  "com.myairtelapp",
+  "com.hdfcbank.payzapp"
 ];
 
 const BANK_TEXT_WORDS = /\b(bank|a\/c|account|card|debit card|credit card|imps|neft|rtgs|atm|pos|upi|rrn|utr|txn|transaction|avl bal|available balance|bal|balance|ending|xx\d{2,}|vpa|inr|rs\.?)\b|₹/i;
 const MONEY_AMOUNT_REGEX = /(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)/gi;
 const AMOUNT_ONLY_REGEX = /\b([\d,]+(?:\.\d{1,2})?)\b/;
 
-const DEBIT_VERBS = [
+const PRIMARY_DEBIT_VERBS = [
   /\bdebited\b/i,
   /\bdebit\b/i,
   /\bspent\b/i,
@@ -111,11 +115,26 @@ const DEBIT_VERBS = [
   /\btxn\s+of\s+(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?\s+done\b/i
 ];
 
-const INCOMING_OR_REVERSAL_WORDS = /\b(received|credited|credit|refund|reversal|reversed|cashback|deposited|added|loaded|loan disbursed|interest credited|reward credited)\b/i;
+const NEW_DEBIT_VERBS = [
+  /\bdeducted\b/i,
+  /\b(?:has been|was)\s+charged\b/i,
+  /\bcharged\s+(?:on|to|at|for|\d)\b/i,
+  /\bwithdrawal\b/i,
+  /\bused\s+at\b/i,
+  /\btxn\s+of\b/i,
+  /\bpurchase\s+of\b/i
+];
+
+const REJECT_FUTURE_OR_REMINDER = /\b(will be debited|to be debited|will be charged|scheduled|due on|reminder|statement|mini\s*statement|bill generated|minimum due)\b/i;
+const REJECT_FAILED_TRANSACTIONS = /\b(failed|declined|unsuccessful|rejected)\b/i;
+
+const INCOMING_OR_REVERSAL_WORDS = /\b(received|credited|credit|refund|reversal|reversed|salary|loan disbursed|interest credited)\b/i;
+const OUTGOING_AMOUNT_WORDING = /(?:debited|debit|spent|paid|sent|transferred|transfer|purchase|withdrawn|auto-?debit|payment|txn\s+of|deducted|charged|withdrawal|used\s+at)\s*[:.-]?\s*(?:₹|rs\.?|inr)?\s*[\d,]+(?:\.\d{1,2})?|[\d,]+(?:\.\d{1,2})?\s*(?:debited|spent|paid|sent|transferred|withdrawn|deducted|charged|withdrawal|used\s+at)\b/i;
 const REAL_OTP_CONTEXT = /\b(otp|one-?time password|verification code|security code|do not share|auth code)\b/i;
-const PROMO_WORDS = /\b(coupon|offer|discount|sale|deal|voucher|promo|promocode|win|won|scratch card|reward|rewards|eligible|pre-approved|preapproved|apply now|limited period|valid till|expires|flat|flat off|off|save|shop now|refer|contest|lucky draw|gift card|terms apply|t&c|tnc|up to|upto|use code|claim|earn|enjoy)\b/i;
+const PROMO_WORDS = /\b(coupon|offer|discount|sale|deal|voucher|promo|promocode|win|won|scratch card|eligible|pre-approved|preapproved|apply now|limited period|valid till|expires|flat|flat off|off|shop now|refer|contest|lucky draw|gift card|terms apply|t&c|tnc|up to|upto|use code|claim|earn|enjoy|cashback)\b/i;
 const CHAT_GROUP_SUMMARY = /\b(\d+\s+new\s+messages?|\d+\s+unread\s+messages?|group\s+chat)\b/i;
-const UNCLEAR_MERCHANT_WORDS = /\b(account|a\/c|card|bank|debit|credit|txn|transaction|payment|upi|ref|reference|rrn|id|inr|rs|bal|balance|available|ending|sent|paid|spent|debited|successful|completed|done|using|via|on)\b/i;
+
+const LEADING_FILLER_REGEX = /^(?:transaction\s+(?:at|to|for|of)|payment\s+(?:at|to|for|of)|purchase\s+(?:at|to|for|of)|spent\s+(?:at|on|for)|used\s+at|upi\s*-\s*|info\s*:\s*|towards\s+|vpa\s+)+/gi;
 
 const BANK_MERCHANT_PATTERNS = [
   /\bat\s+([^.,;\n]+?)(?=\s+(?:on|via|using|ref|reference|rrn|upi|avl|available|bal|balance)\b|[.,;]|$)/i,
@@ -247,8 +266,16 @@ export function isDuplicateParsedTransaction(
   });
 }
 
+export function getDebitVerbMatchStatus(text: string): { hasDebitIntent: boolean; matchedOnlyNewVerb: boolean } {
+  const hasPrimary = PRIMARY_DEBIT_VERBS.some((regex) => regex.test(text));
+  const hasNew = NEW_DEBIT_VERBS.some((regex) => regex.test(text));
+  const hasDebitIntent = hasPrimary || hasNew;
+  const matchedOnlyNewVerb = !hasPrimary && hasNew;
+  return { hasDebitIntent, matchedOnlyNewVerb };
+}
+
 function hasOutgoingPaymentIntent(text: string): boolean {
-  return DEBIT_VERBS.some((regex) => regex.test(text));
+  return getDebitVerbMatchStatus(text).hasDebitIntent;
 }
 
 function toTitleCase(str: string): string {
@@ -259,28 +286,57 @@ function toTitleCase(str: string): string {
     .join(" ");
 }
 
-function cleanMerchant(value: string): string {
-  const cleaned = value
-    .replace(/@[a-zA-Z0-9.-]+/g, "") // Strip VPA handles like @okhdfc, @ybl
-    .replace(/\b(ref|reference|upi ref|txn id|transaction id|rrn|utr)\b.*$/i, "")
-    .replace(/\b(success(?:ful(?:ly)?)?|completed|done|debited|paid|sent|spent)\b.*$/i, "")
+function cleanMerchantCandidate(value: string): string {
+  if (!value) return "";
+
+  let cleaned = value.trim();
+
+  // 1. Strip VPA handles
+  cleaned = cleaned.replace(/@[a-zA-Z0-9.-]+/g, "");
+
+  // 2. Strip leading filler phrases
+  let previous = "";
+  while (cleaned !== previous) {
+    previous = cleaned;
+    cleaned = cleaned.replace(LEADING_FILLER_REGEX, "").trim();
+  }
+
+  // 3. Strip trailing reference numbers, UTRs, dates, status words
+  cleaned = cleaned
+    .replace(/\b(?:ref|reference|upi\s*ref|txn\s*id|transaction\s*id|rrn|utr)\b.*$/i, "")
+    .replace(/\b(?:success(?:ful(?:ly)?)?|completed|done|debited|paid|sent|spent|deducted|charged)\b.*$/i, "")
     .replace(/\b(?:on|via|using|from)\b.*$/i, "")
     .replace(/(?:₹|rs\.?|inr)\s*[\d,]+(?:\.\d{1,2})?/gi, "")
     .replace(/\b(?:xx|x)\d+\b/gi, "")
-    .replace(/\b\d{8,}\b/g, "") // Strip long digit strings like UTR numbers
+    .replace(/\b\d{8,}\b/g, "")
+    .replace(/\b\d{1,2}[-/\.](?:\d{1,2}|[a-z]{3})[-/\.]\d{2,4}\b/gi, "")
+    .replace(/\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s*\d{0,4}\b/gi, "")
     .replace(/\s+/g, " ")
     .replace(/^[.:\-\s]+|[.:\-\s]+$/g, "")
     .trim();
+
+  // 4. Strip trailing generic nouns if preceded by a merchant name
+  cleaned = cleaned.replace(/\s+(?:purchase|transaction|payment|store|online)$/i, "").trim();
 
   return toTitleCase(cleaned);
 }
 
 function isConfidentMerchant(value: string): boolean {
-  const merchant = cleanMerchant(value);
-  if (merchant.length < 3 || merchant.length > 48) return false;
+  const merchant = cleanMerchantCandidate(value);
+  if (!merchant || merchant.length < 2 || merchant.length > 48) return false;
   if (!/[a-z]/i.test(merchant)) return false;
   if (/^\d+$/.test(merchant.replace(/\s/g, ""))) return false;
-  if (UNCLEAR_MERCHANT_WORDS.test(merchant.toLowerCase())) return false;
+
+  const lower = merchant.toLowerCase().trim();
+
+  const PURE_GENERIC = new Set([
+    "account", "a/c", "card", "bank", "debit", "credit", "txn", "transaction",
+    "payment", "upi", "ref", "reference", "rrn", "id", "inr", "rs", "bal",
+    "balance", "available", "ending", "sent", "paid", "spent", "debited",
+    "successful", "completed", "done", "using", "via", "on", "unknown"
+  ]);
+
+  if (PURE_GENERIC.has(lower)) return false;
 
   const words = merchant.split(/\s+/);
   if (words.length > 6) return false;
@@ -295,7 +351,7 @@ function extractMerchant(text: string, sourceType: NotificationSourceType): { me
 
   for (const pattern of patterns) {
     const match = text.match(pattern);
-    const rawMerchant = match?.[1] ? cleanMerchant(match[1]) : "";
+    const rawMerchant = match?.[1] ? cleanMerchantCandidate(match[1]) : "";
     if (rawMerchant && isConfidentMerchant(rawMerchant)) {
       return { merchant: rawMerchant, confidence: sourceType === "unknown" ? "medium" : "high" };
     }
@@ -311,7 +367,7 @@ function parseAmount(text: string, sourceType: NotificationSourceType = "unknown
   const matches = Array.from(cleanText.matchAll(MONEY_AMOUNT_REGEX));
   const candidateAmounts: { amount: number; index: number; isDebitTied: boolean }[] = [];
 
-  const DEBIT_PROXIMITY_REGEX = /(?:debited|debit|spent|paid|sent|transferred|transfer|purchase|withdrawn|auto-?debit|payment|txn\s+of)\s*[:.-]?\s*(?:₹|rs\.?|inr)?\s*[\d,]+|[\d,]+\s*(?:debited|spent|paid|sent|transferred|withdrawn)/gi;
+  const DEBIT_PROXIMITY_REGEX = /(?:debited|debit|spent|paid|sent|transferred|transfer|purchase|withdrawn|auto-?debit|payment|txn\s+of|deducted|charged|withdrawal|used\s+at)\s*[:.-]?\s*(?:₹|rs\.?|inr)?\s*[\d,]+|[\d,]+\s*(?:debited|spent|paid|sent|transferred|withdrawn|deducted|charged|withdrawal|used\s+at)/gi;
   const debitMatches = Array.from(cleanText.matchAll(DEBIT_PROXIMITY_REGEX));
 
   for (const match of matches) {
@@ -359,33 +415,42 @@ function shouldRejectText(text: string, sourceType: NotificationSourceType): boo
 
   if (CHAT_GROUP_SUMMARY.test(text)) return true;
   if (REAL_OTP_CONTEXT.test(text)) return true;
-
-  if (hasOutgoingPaymentIntent(text)) {
-    if (/\b(refund|reversal|reversed|salary|loan disbursed)\b/i.test(text) && !/\b(debited|spent|paid|sent|transferred)\b/i.test(text)) {
-      return true;
-    }
-  } else {
-    if (INCOMING_OR_REVERSAL_WORDS.test(text)) return true;
-  }
-
-  if (sourceType !== "manual") {
-    if (/\b(statement|mini\s*statement|mandate|autopay\s*request|collect\s*request)\b/i.test(text)) {
-      if (!hasOutgoingPaymentIntent(text)) return true;
-    }
-
-    if (!hasOutgoingPaymentIntent(text)) return true;
-    if (PROMO_WORDS.test(text)) return true;
-    if (/\b(failed|declined|unsuccessful|rejected)\b/i.test(text)) return true;
-  }
+  if (REJECT_FUTURE_OR_REMINDER.test(text)) return true;
+  if (REJECT_FAILED_TRANSACTIONS.test(text)) return true;
 
   if ((sourceType === "bank" || sourceType === "sms") && !BANK_TEXT_WORDS.test(text)) {
     return true;
   }
 
+  const { hasDebitIntent } = getDebitVerbMatchStatus(text);
+  const { amount } = parseAmount(text, sourceType);
+  const hasStrongDebitIntent = hasDebitIntent && amount !== null;
+
+  // Incoming-money notifications may include balance/debit wording in a
+  // combined payload. Accept an expense only when the debit wording is tied
+  // directly to an amount, not merely present somewhere in the message.
+  if (INCOMING_OR_REVERSAL_WORDS.test(text) && !OUTGOING_AMOUNT_WORDING.test(text)) {
+    return true;
+  }
+
+  if (hasStrongDebitIntent) {
+    // Strong debit intent present!
+    // Reject only if it's purely an incoming reversal/salary without debit
+    if (/\b(refund|reversal|reversed|salary|loan disbursed)\b/i.test(text) && !/\b(debited|spent|paid|sent|transferred|deducted|charged|withdrawal|used\s+at)\b/i.test(text)) {
+      return true;
+    }
+    // Do NOT reject for words like reward, rewards, claim, earn, points, save
+  } else {
+    // No strong debit intent!
+    if (INCOMING_OR_REVERSAL_WORDS.test(text)) return true;
+    if (PROMO_WORDS.test(text)) return true;
+    if (sourceType !== "manual") return true;
+  }
+
   return false;
 }
 
-export function parseNotification(text: string, appName: string): ParsedTransaction | null {
+export function parseNotification(text: string, appName: string, isKnownMerchant: boolean = false): ParsedTransaction | null {
   const normalizedText = text.replace(/\s+/g, " ").trim();
   const sourceType = getNotificationSourceType(appName);
 
@@ -395,6 +460,7 @@ export function parseNotification(text: string, appName: string): ParsedTransact
   if (!amount) return null;
 
   const merchantResult = extractMerchant(normalizedText, sourceType);
+  const { matchedOnlyNewVerb } = getDebitVerbMatchStatus(normalizedText);
 
   let confidenceScore = 0.9;
   if (merchantResult.confidence === "low") confidenceScore -= 0.35;
@@ -402,6 +468,10 @@ export function parseNotification(text: string, appName: string): ParsedTransact
   if (amountCount > 1) confidenceScore -= 0.15;
   if (ambiguous) confidenceScore -= 0.25;
   if (normalizedText.length < 25) confidenceScore -= 0.1;
+
+  if (matchedOnlyNewVerb && !isKnownMerchant) {
+    confidenceScore = Math.min(confidenceScore, 0.70);
+  }
 
   confidenceScore = Math.max(0.1, Math.min(1.0, confidenceScore));
 
@@ -413,6 +483,7 @@ export function parseNotification(text: string, appName: string): ParsedTransact
     merchantConfidence: merchantResult.confidence,
     confidence: confidenceScore,
     amountAmbiguous: ambiguous,
+    matchedOnlyNewVerb,
   };
 }
 

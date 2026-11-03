@@ -9,7 +9,7 @@ export type TestFixture = {
 };
 
 export const TEST_FIXTURES: TestFixture[] = [
-  // POSITIVE BANK MESSAGES (14)
+  // POSITIVE BANK MESSAGES
   {
     id: "sbi-1",
     appName: "com.sbi.upi",
@@ -137,7 +137,120 @@ export const TEST_FIXTURES: TestFixture[] = [
     expectedConfidenceBand: "high",
   },
 
-  // NEGATIVE MESSAGES (12)
+  // NEW ALLOWED BANK PACKAGES
+  {
+    id: "icici-otpro-1",
+    appName: "com.csam.icici.mobile.otpro.android",
+    text: "Rs. 750 debited on ICICI Card xx9988 at Starbucks.",
+    expectedResult: "accept",
+    expectedAmount: 750,
+    expectedMerchantSubstr: "Starbucks",
+  },
+  {
+    id: "hdfc-snapwork-1",
+    appName: "com.snapwork.hdfc",
+    text: "Alert: Rs. 1,500.00 debited from A/C XX1234 at Amazon.",
+    expectedResult: "accept",
+    expectedAmount: 1500,
+    expectedMerchantSubstr: "Amazon",
+  },
+  {
+    id: "pnb-one-1",
+    appName: "com.pnb.one",
+    text: "PNB Alert: Rs. 320 debited from A/C xx4321 for Zomato.",
+    expectedResult: "accept",
+    expectedAmount: 320,
+    expectedMerchantSubstr: "Zomato",
+  },
+  {
+    id: "fedmobile-1",
+    appName: "com.fedmobile",
+    text: "Federal Bank: Rs. 850 debited at Reliance Smart.",
+    expectedResult: "accept",
+    expectedAmount: 850,
+    expectedMerchantSubstr: "Reliance Smart",
+  },
+  {
+    id: "rbl-1",
+    appName: "com.rblbank.mobank",
+    text: "RBL Bank: INR 450 debited from Card xx1122 at Swiggy.",
+    expectedResult: "accept",
+    expectedAmount: 450,
+    expectedMerchantSubstr: "Swiggy",
+  },
+  {
+    id: "sc-mobile-1",
+    appName: "com.sc.scmobile.in",
+    text: "Standard Chartered: Rs. 1,200 debited at Uber Rides.",
+    expectedResult: "accept",
+    expectedAmount: 1200,
+    expectedMerchantSubstr: "Uber Rides",
+  },
+  {
+    id: "citibank-1",
+    appName: "com.citibank.mobile.in",
+    text: "Citi: INR 2,100 debited on Card xx3344 for Flipkart.",
+    expectedResult: "accept",
+    expectedAmount: 2100,
+    expectedMerchantSubstr: "Flipkart",
+  },
+  {
+    id: "debit-with-reward-1",
+    appName: "com.hdfcbank.android",
+    text: "Rs 450 debited at Shell. You earned 10 reward points, claim now at hdfc.com",
+    expectedResult: "accept",
+    expectedAmount: 450,
+    expectedMerchantSubstr: "Shell",
+  },
+  {
+    id: "new-verb-deducted-1",
+    appName: "com.sbi.upi",
+    text: "Rs. 350 deducted at Starbucks for your order.",
+    expectedResult: "accept",
+    expectedAmount: 350,
+    expectedMerchantSubstr: "Starbucks",
+  },
+  {
+    id: "new-verb-charged-1",
+    appName: "com.hdfcbank.android",
+    text: "Rs. 250 was charged on your HDFC Card at Swiggy.",
+    expectedResult: "accept",
+    expectedAmount: 250,
+    expectedMerchantSubstr: "Swiggy",
+  },
+  {
+    id: "new-verb-atm-withdrawal-1",
+    appName: "com.icicibank.mobile",
+    text: "ATM withdrawal of Rs 2,000 done at HDFC ATM.",
+    expectedResult: "accept",
+    expectedAmount: 2000,
+  },
+  {
+    id: "new-verb-used-at-1",
+    appName: "com.axis.mobile",
+    text: "Card xx1234 used at Uber India for Rs 400.",
+    expectedResult: "accept",
+    expectedAmount: 400,
+    expectedMerchantSubstr: "Uber",
+  },
+  {
+    id: "merchant-transaction-at-1",
+    appName: "com.phonepe.app",
+    text: "Paid Rs 350 for Transaction at Starbucks Coffee via PhonePe.",
+    expectedResult: "accept",
+    expectedAmount: 350,
+    expectedMerchantSubstr: "Starbucks Coffee",
+  },
+  {
+    id: "merchant-payment-for-1",
+    appName: "net.one97.paytm",
+    text: "Paid Rs 899 via Paytm for Payment for Amazon purchase.",
+    expectedResult: "accept",
+    expectedAmount: 899,
+    expectedMerchantSubstr: "Amazon",
+  },
+
+  // REJECTED MESSAGES
   {
     id: "otp-1",
     appName: "com.google.android.apps.messaging",
@@ -210,8 +323,38 @@ export const TEST_FIXTURES: TestFixture[] = [
     text: "Collect request: User XYZ is requesting money ₹300 from you on PhonePe.",
     expectedResult: "reject",
   },
+  {
+    id: "unknown-pkg-1",
+    appName: "com.unknown.unmonitored.app",
+    text: "Dear User, Rs. 500 debited at Starbucks.",
+    expectedResult: "reject",
+  },
+  {
+    id: "offer-no-debit-1",
+    appName: "com.phonepe.app",
+    text: "Get flat Rs 100 offer on your next recharge! Use code SAVE100.",
+    expectedResult: "reject",
+  },
+  {
+    id: "future-debit-1",
+    appName: "com.sbi.upi",
+    text: "Rs 500 will be debited on 5th Jan for Netflix subscription.",
+    expectedResult: "reject",
+  },
+  {
+    id: "bill-generated-1",
+    appName: "com.icicibank.mobile",
+    text: "Your Credit Card bill generated for Rs 4,500. Minimum due Rs 500.",
+    expectedResult: "reject",
+  },
+  {
+    id: "card-statement-1",
+    appName: "com.axis.mobile",
+    text: "Your monthly credit card statement for Card xx5678 is now ready.",
+    expectedResult: "reject",
+  },
 
-  // EDGE CASES & MULTIPLE AMOUNTS (14)
+  // EDGE CASES & MULTIPLE AMOUNTS
   {
     id: "edge-debit-and-balance-1",
     appName: "com.sbi.upi",
@@ -255,6 +398,6 @@ export const TEST_FIXTURES: TestFixture[] = [
     expectedResult: "accept",
     expectedAmount: 300,
     expectedMerchantSubstr: "Bank Debit",
-    expectedConfidenceBand: "medium", // Lowered confidence for generic merchant
+    expectedConfidenceBand: "medium",
   },
 ];

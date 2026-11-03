@@ -187,5 +187,26 @@ describe("Unified Import Pipeline Test Suite", () => {
       expect(isInAugust).toBe(true);
       expect(isInOctober).toBe(false);
     });
+
+    test("Pico pipe-delimited exported data parses exact timestamp, merchant, category, amount, and payment app", () => {
+      const exportText = `2026-09-28T05:55:07.326Z | Mac EMI | flash Bills | ₹13500 | PhonePe\n2026-09-28T11:56:23.294Z | Super mart | cart Grocery | ₹60 | PhonePe\n2026-10-02T07:24:17.122Z | Uber | car Travel | ₹22 | Cash`;
+      const result = extractTransactionsFromText(exportText, []);
+
+      expect(result.candidates.length).toBe(3);
+
+      expect(result.candidates[0].timestamp).toBe("2026-09-28T05:55:07.326Z");
+      expect(result.candidates[0].merchant).toBe("Mac EMI");
+      expect(result.candidates[0].categoryId).toBe("bills");
+      expect(result.candidates[0].amount).toBe(13500);
+      expect(result.candidates[0].paymentApp).toBe("PhonePe");
+
+      expect(result.candidates[1].timestamp).toBe("2026-09-28T11:56:23.294Z");
+      expect(result.candidates[1].categoryId).toBe("grocery");
+      expect(result.candidates[1].amount).toBe(60);
+
+      expect(result.candidates[2].timestamp).toBe("2026-10-02T07:24:17.122Z");
+      expect(result.candidates[2].categoryId).toBe("travel");
+      expect(result.candidates[2].amount).toBe(22);
+    });
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View, Dimensions, Pressable } from "react-native";
-import Svg, { G, Path, Defs, Filter, FeDropShadow } from "react-native-svg";
+import Svg, { G, Path, Defs, Filter, FeDropShadow, Rect, Circle, Line, LinearGradient, Stop, Text as SvgText } from "react-native-svg";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, {
   useAnimatedProps,
@@ -12,8 +12,9 @@ import Animated, {
   FadeOut,
 } from "react-native-reanimated";
 import { useMoneyStore } from "@/state/MoneyStore";
-import { colors } from "@/theme/colors";
+import { colors, withOpacity } from "@/theme/colors";
 import { fontFamily } from "@/theme/typography";
+import { radius } from "@/theme/spacing";
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
@@ -124,6 +125,7 @@ export function SpendBarChart({ data, loading = false, dailyLimit, onBarSelect }
   const usableHeight = chartHeight - topPadding - bottomPadding;
 
   const maxWeekSpend = useMemo(() => Math.max(...data.map((item) => item.amount), 0), [data]);
+  const weekTotal = useMemo(() => data.reduce((sum, item) => sum + item.amount, 0), [data]);
   const maxAmount = useMemo(() => {
     return maxWeekSpend > 0 ? maxWeekSpend : (dailyLimit || 1);
   }, [maxWeekSpend, dailyLimit]);
@@ -146,23 +148,63 @@ export function SpendBarChart({ data, loading = false, dailyLimit, onBarSelect }
           <Text style={styles.subtitle}>Weekly summary</Text>
           <Text style={styles.title}>Weekly Spending</Text>
         </View>
-        {selectedData && (
-          <Animated.View
-            entering={FadeIn.duration(200)}
-            exiting={FadeOut.duration(200)}
-            style={styles.pillTooltip}
-          >
-            <Text style={styles.pillText}>
-              {currencySymbol}{selectedData.amount.toLocaleString()} of {currencySymbol}{dailyLimit.toLocaleString()}
-            </Text>
-          </Animated.View>
-        )}
+        <Animated.View
+          key={selectedData ? `sel_${selectedIdx}` : "week_total"}
+          entering={FadeIn.duration(200)}
+          exiting={FadeOut.duration(200)}
+          style={styles.pillBadge}
+        >
+          <Text style={styles.pillBadgeText}>
+            {selectedData
+              ? `${selectedData.day}: ${currencySymbol}${selectedData.amount.toLocaleString("en-IN")}`
+              : `${currencySymbol}${weekTotal.toLocaleString("en-IN")} Total`}
+          </Text>
+        </Animated.View>
       </View>
 
       {!hasData ? (
         <View style={styles.emptyChartContainer}>
-          <View style={styles.dashedBaseline} />
-          <Text style={styles.emptyChartText}>No spends logged this week</Text>
+          <Svg height={165} width={CHART_WIDTH}>
+            <G>
+              {/* 6 Vertical Dashed Gridlines */}
+              {[1, 2, 3, 4, 5, 6].map((i) => {
+                const lineX = sideMargin + i * slotWidth;
+                return (
+                  <Line
+                    key={`grid-${i}`}
+                    x1={lineX}
+                    y1={10}
+                    x2={lineX}
+                    y2={158}
+                    stroke={colors.borderSubtle}
+                    strokeWidth={1}
+                    strokeDasharray="2,4"
+                  />
+                );
+              })}
+
+              {/* Solid Bottom Baseline */}
+              <Line
+                x1={8}
+                y1={164}
+                x2={CHART_WIDTH - 8}
+                y2={164}
+                stroke={colors.borderSubtle}
+                strokeWidth={1}
+              />
+            </G>
+          </Svg>
+
+          {/* Centered Empty State Content */}
+          <View style={styles.emptyContentCenter}>
+            <View style={styles.emptyBadgeCircle}>
+              <Ionicons name="stats-chart" size={22} color={colors.primary} />
+            </View>
+            <Text style={styles.emptyTitle}>No spending recorded yet</Text>
+            <Text style={styles.emptySubtitle}>
+              {"Your spending activity will appear\nhere automatically."}
+            </Text>
+          </View>
         </View>
       ) : (
         <View style={styles.chartWrapper}>
@@ -273,16 +315,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginBottom: 2,
   },
-  pillTooltip: {
-    backgroundColor: colors.primary,
+  pillBadge: {
+    backgroundColor: colors.primaryContainer,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 20,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  pillText: {
-    color: colors.white,
+  pillBadgeText: {
     fontFamily: fontFamily.bodyMedium,
-    fontSize: 12,
+    fontSize: 13,
+    color: colors.primary,
   },
   chartWrapper: {
     height: 130,
@@ -290,10 +334,38 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   emptyChartContainer: {
-    height: 130,
+    height: 165,
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
+  },
+  emptyContentCenter: {
+    position: "absolute",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  emptyBadgeCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.full,
+    backgroundColor: colors.primaryContainer,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 2,
+  },
+  emptyTitle: {
+    fontFamily: fontFamily.display,
+    fontSize: 16,
+    fontWeight: "600",
+    color: colors.textPrimary,
+  },
+  emptySubtitle: {
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+    color: colors.textSecondary,
+    textAlign: "center",
+    lineHeight: 16,
   },
   dashedBaseline: {
     position: "absolute",

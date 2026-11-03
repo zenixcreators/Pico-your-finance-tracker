@@ -5,12 +5,8 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withTiming,
-  withRepeat,
-  withDelay,
-  Easing,
   interpolate,
   Extrapolation,
-  useReducedMotion,
   SharedValue,
 } from "react-native-reanimated";
 
@@ -24,7 +20,7 @@ type AnimatedBackgroundProps = {
   budgetRatio?: number; // On Home: spent / budget ratio
 };
 
-function OrbSvg({ id, color, opacity = 0.40 }: { id: string; color: string; opacity?: number }) {
+function OrbSvg({ id, color, opacity = 0.35 }: { id: string; color: string; opacity?: number }) {
   return (
     <Svg height="100%" width="100%">
       <Defs>
@@ -39,7 +35,7 @@ function OrbSvg({ id, color, opacity = 0.40 }: { id: string; color: string; opac
           gradientUnits="userSpaceOnUse"
         >
           <Stop offset="0%" stopColor={color} stopOpacity={opacity} />
-          <Stop offset="55%" stopColor={color} stopOpacity={opacity * 0.45} />
+          <Stop offset="55%" stopColor={color} stopOpacity={opacity * 0.4} />
           <Stop offset="100%" stopColor={color} stopOpacity="0" />
         </RadialGradient>
       </Defs>
@@ -53,141 +49,8 @@ export function AnimatedBackground({
   scrollY,
   budgetRatio = 0,
 }: AnimatedBackgroundProps) {
-  const reduceMotion = useReducedMotion();
   const isDark = false;
-  const baseOpacity = 0.42;
-
-  // Shared values for Orb A (Top-Left Google Blue)
-  const orbAX = useSharedValue(-30);
-  const orbAY = useSharedValue(-20);
-  const orbAScale = useSharedValue(1);
-
-  // Shared values for Orb B (Top-Right Soft Purple)
-  const orbBX = useSharedValue(width - 220);
-  const orbBY = useSharedValue(-30);
-  const orbBScale = useSharedValue(1);
-
-  // Shared values for Orb C (Lower Header Teal)
-  const orbCX = useSharedValue(width * 0.25);
-  const orbCY = useSharedValue(70);
-  const orbCScale = useSharedValue(1);
-
-  const colorProgress = useSharedValue(0);
-
-  useEffect(() => {
-    colorProgress.value = withTiming(1, { duration: 400 });
-  }, [tabName, budgetRatio]);
-
-  useEffect(() => {
-    if (reduceMotion) {
-      orbAX.value = -50;
-      orbAY.value = -20;
-      orbAScale.value = 1;
-
-      orbBX.value = width - 220;
-      orbBY.value = -30;
-      orbBScale.value = 1;
-
-      orbCX.value = width * 0.15;
-      orbCY.value = 70;
-      orbCScale.value = 1;
-      return;
-    }
-
-    // Active, fluid floating motion (4,500ms - 6,500ms 2D drift loops)
-    // Orb A Floating Drift
-    orbAX.value = withRepeat(
-      withTiming(-50 + 110, { duration: 4800, easing: Easing.bezier(0.4, 0, 0.2, 1) }),
-      -1,
-      true
-    );
-    orbAY.value = withRepeat(
-      withTiming(-20 + 90, { duration: 5600, easing: Easing.bezier(0.4, 0, 0.2, 1) }),
-      -1,
-      true
-    );
-    orbAScale.value = withRepeat(
-      withTiming(1.22, { duration: 4000, easing: Easing.bezier(0.4, 0, 0.2, 1) }),
-      -1,
-      true
-    );
-
-    // Orb B Floating Drift
-    orbBX.value = withDelay(
-      300,
-      withRepeat(
-        withTiming(width - 220 - 120, { duration: 5200, easing: Easing.bezier(0.4, 0, 0.2, 1) }),
-        -1,
-        true
-      )
-    );
-    orbBY.value = withDelay(
-      300,
-      withRepeat(
-        withTiming(-30 + 110, { duration: 6200, easing: Easing.bezier(0.4, 0, 0.2, 1) }),
-        -1,
-        true
-      )
-    );
-    orbBScale.value = withDelay(
-      500,
-      withRepeat(
-        withTiming(1.18, { duration: 4500, easing: Easing.bezier(0.4, 0, 0.2, 1) }),
-        -1,
-        true
-      )
-    );
-
-    // Orb C Floating Drift
-    orbCX.value = withDelay(
-      600,
-      withRepeat(
-        withTiming(width * 0.15 + 100, { duration: 4200, easing: Easing.bezier(0.4, 0, 0.2, 1) }),
-        -1,
-        true
-      )
-    );
-    orbCY.value = withDelay(
-      600,
-      withRepeat(
-        withTiming(70 - 80, { duration: 5000, easing: Easing.bezier(0.4, 0, 0.2, 1) }),
-        -1,
-        true
-      )
-    );
-    orbCScale.value = withDelay(
-      800,
-      withRepeat(
-        withTiming(1.25, { duration: 3800, easing: Easing.bezier(0.4, 0, 0.2, 1) }),
-        -1,
-        true
-      )
-    );
-  }, [reduceMotion]);
-
-  const animatedOrbAStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: orbAX.value },
-      { translateY: orbAY.value },
-      { scale: orbAScale.value },
-    ],
-  }));
-
-  const animatedOrbBStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: orbBX.value },
-      { translateY: orbBY.value },
-      { scale: orbBScale.value },
-    ],
-  }));
-
-  const animatedOrbCStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: orbCX.value },
-      { translateY: orbCY.value },
-      { scale: orbCScale.value },
-    ],
-  }));
+  const baseOpacity = 0.38;
 
   const containerAnimatedStyle = useAnimatedStyle(() => {
     if (!scrollY) return { translateY: 0, opacity: 1 };
@@ -198,7 +61,7 @@ export function AnimatedBackground({
       [0, 300],
       [1, 0],
       Extrapolation.CLAMP
-    ); // Fades to 0 opacity by 300px scroll
+    );
 
     return {
       transform: [{ translateY }],
@@ -235,7 +98,7 @@ export function AnimatedBackground({
     colorC = "#A142F4"; // Soft Purple
   }
 
-  const activeOpacity = (tabName === "Home" && budgetRatio >= 0.8) ? 0.28 : baseOpacity;
+  const activeOpacity = (tabName === "Home" && budgetRatio >= 0.8) ? 0.25 : baseOpacity;
 
   return (
     <View style={styles.backgroundRoot} pointerEvents="none">
@@ -243,19 +106,19 @@ export function AnimatedBackground({
 
       <Animated.View style={[styles.headerContainer, containerAnimatedStyle]}>
         {/* Orb A: Top Left */}
-        <Animated.View style={[styles.orbShell, animatedOrbAStyle]}>
-          <OrbSvg id={`orbA_${tabName}_${budgetRatio >= 1 ? 'danger' : budgetRatio >= 0.8 ? 'warn' : 'norm'}`} color={colorA} opacity={activeOpacity} />
-        </Animated.View>
+        <View style={[styles.orbShell, styles.orbA]}>
+          <OrbSvg id="fixed_orb_A" color={colorA} opacity={activeOpacity} />
+        </View>
 
         {/* Orb B: Top Right */}
-        <Animated.View style={[styles.orbShell, animatedOrbBStyle]}>
-          <OrbSvg id={`orbB_${tabName}`} color={colorB} opacity={activeOpacity} />
-        </Animated.View>
+        <View style={[styles.orbShell, styles.orbB]}>
+          <OrbSvg id="fixed_orb_B" color={colorB} opacity={activeOpacity} />
+        </View>
 
         {/* Orb C: Lower Header */}
-        <Animated.View style={[styles.orbShell, animatedOrbCStyle]}>
-          <OrbSvg id={`orbC_${tabName}`} color={colorC} opacity={activeOpacity} />
-        </Animated.View>
+        <View style={[styles.orbShell, styles.orbC]}>
+          <OrbSvg id="fixed_orb_C" color={colorC} opacity={activeOpacity} />
+        </View>
       </Animated.View>
     </View>
   );
@@ -271,12 +134,24 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height:460, // Top ~40% of screen behind header
+    height: 460,
     overflow: "hidden",
   },
   orbShell: {
     position: "absolute",
-    width: 300, // 320px wide floating gradient orbs
+    width: 300,
     height: 360,
+  },
+  orbA: {
+    top: -20,
+    left: -40,
+  },
+  orbB: {
+    top: -30,
+    right: -40,
+  },
+  orbC: {
+    top: 90,
+    left: width * 0.2,
   },
 });

@@ -9,9 +9,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, {
-  Easing,
-  SlideInRight,
-  SlideOutLeft,
   useReducedMotion,
 } from "react-native-reanimated";
 
@@ -31,6 +28,7 @@ import { Screen2Control } from "./Screen2Control";
 import { Screen3Budget } from "./Screen3Budget";
 import { Screen4Permissions } from "./Screen4Permissions";
 import { Screen5Ready } from "./Screen5Ready";
+import { PermissionGuideModal } from "@/components/modals/PermissionGuideModal";
 
 type OnboardingShellProps = {
   onFinishOnboarding: (
@@ -92,7 +90,13 @@ export function OnboardingShell({ onFinishOnboarding }: OnboardingShellProps) {
     onFinishOnboarding(settings.userName || "User", numericBudget, openAddExpense);
   };
 
-  const handleAllowPermissions = async () => {
+  const [showPermissionGuideModal, setShowPermissionGuideModal] = useState(false);
+
+  const handleAllowPermissions = () => {
+    setShowPermissionGuideModal(true);
+  };
+
+  const handleGrantPermissionFromModal = async () => {
     await requestPostNotificationPermission().catch(() => undefined);
     await requestPermissions().catch(() => undefined);
     const status = await checkNotificationPermission();
@@ -107,8 +111,6 @@ export function OnboardingShell({ onFinishOnboarding }: OnboardingShellProps) {
   };
 
   const parsedBudget = parseInt(budgetString.replace(/[^\d]/g, ""), 10) || 0;
-  const customEasing = Easing.bezier(0.2, 0, 0, 1);
-
   return (
     <View
       style={[
@@ -169,16 +171,6 @@ export function OnboardingShell({ onFinishOnboarding }: OnboardingShellProps) {
       <View style={styles.screenBody}>
         <Animated.View
           key={step}
-          entering={
-            reduceMotion
-              ? undefined
-              : SlideInRight.duration(250).easing(customEasing)
-          }
-          exiting={
-            reduceMotion
-              ? undefined
-              : SlideOutLeft.duration(200).easing(customEasing)
-          }
           style={StyleSheet.absoluteFill}
         >
           <Pressable style={styles.heroTouchable} onPress={handleHeroTap}>
@@ -230,6 +222,15 @@ export function OnboardingShell({ onFinishOnboarding }: OnboardingShellProps) {
           </Pressable>
         </Animated.View>
       </View>
+
+      <PermissionGuideModal
+        visible={showPermissionGuideModal}
+        onClose={() => {
+          setShowPermissionGuideModal(false);
+          setStep(5);
+        }}
+        onGrantPermission={handleGrantPermissionFromModal}
+      />
     </View>
   );
 }

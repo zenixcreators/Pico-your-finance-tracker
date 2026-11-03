@@ -123,7 +123,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
     try {
       // On Android, disableDeviceFallback: true allows repeat biometric prompts without crashes
       const result = await LocalAuthentication.authenticateAsync({
-        promptMessage: "Unlock MoneyOS",
+        promptMessage: "Unlock Pico",
         cancelLabel: "Cancel",
         disableDeviceFallback: true,
         requireConfirmation: false,
@@ -154,7 +154,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
         <View style={styles.icon}>
           <Ionicons color={colors.primary} name="lock-closed" size={24} />
         </View>
-        <Text style={styles.title}>MoneyOS Locked</Text>
+        <Text style={styles.title}>Pico Locked</Text>
         <Text style={styles.subtitle}>Enter your PIN to continue.</Text>
         <TextInput
           accessibilityLabel="App lock PIN"

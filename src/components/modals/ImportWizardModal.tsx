@@ -10,19 +10,20 @@ import {
   ActivityIndicator,
   Alert
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { useMoneyStore, Transaction, ImportSession } from "@/state/MoneyStore";
 import { colors, withOpacity } from "@/theme/colors";
 import { radius, spacing } from "@/theme/spacing";
-import { fontFamily, fontSize } from "@/theme/typography";
+import { fontFamily } from "@/theme/typography";
 import {
   autoDetectColumns,
-  parseAmount,
-  parseDate,
-  predictCategory,
+  processCsvRowsToCandidates,
+  extractTransactionsFromText,
   isDuplicate,
-  ColumnMapping
+  ColumnMapping,
+  UnifiedImportCandidate
 } from "@/utils/importerUtils";
 
 import * as DocumentPicker from "expo-document-picker";
@@ -31,22 +32,56 @@ import { parse, ParseResult } from "papaparse";
 
 type Step = "SOURCE" | "MAPPING" | "PREVIEW" | "RESULT" | "PASTE";
 
-export function ImportWizardModal({ onClose }: { onClose: () => void }) {
-  const { categories, transactions, importTransactions, undoImportSession } = useMoneyStore();
+type ImportWizardModalProps = {
+  onClose: () => void;
+  initialStep?: Step;
+  initialTransactions?: Partial<Transaction>[];
+  initialFileName?: string;
+  initialSourceType?: "CSV" | "Text" | "Excel" | "Image Scan";
+};
 
-  const [step, setStep] = useState<Step>("SOURCE");
-  const [sourceType, setSourceType] = useState<"CSV" | "Text" | "Excel">("CSV");
-  const [fileName, setFileName] = useState("");
+function candidateToTransaction(candidate: UnifiedImportCandidate): Partial<Transaction> {
+  return {
+    id: candidate.id,
+    merchant: candidate.merchant,
+    amount: candidate.amount,
+    timestamp: candidate.timestamp,
+    categoryId: candidate.categoryId,
+    paymentApp: candidate.paymentApp,
+    reason: candidate.reasons.length > 0 ? candidate.reasons.join(" · ") : "Imported transaction",
+    source: candidate.sourceType,
+    status: candidate.status === "needs_review" ? "pending" : candidate.status,
+    reasons: candidate.reasons,
+    confidence: candidate.confidence,
+    utr: candidate.referenceId,
+    possibleDuplicateOf: candidate.possibleDuplicateOf,
+  };
+}
+
+export function ImportWizardModal({
+  onClose,
+  initialStep = "SOURCE",
+  initialTransactions = [],
+  initialFileName = "",
+  initialSourceType = "CSV",
+}: ImportWizardModalProps) {
+  const insets = useSafeAreaInsets();
+  const { transactions, importTransactions, undoImportSession } = useMoneyStore();
+
+  const [step, setStep] = useState<Step>(initialStep);
+  const [sourceType, setSourceType] = useState<"CSV" | "Text" | "Excel" | "Image Scan">(initialSourceType);
+  const [fileName, setFileName] = useState(initialFileName);
   const [rawText, setRawText] = useState("");
   const [loading, setLoading] = useState(false);
 
   const [headers, setHeaders] = useState<string[]>([]);
   const [rows, setRows] = useState<any[]>([]);
   const [mapping, setMapping] = useState<ColumnMapping>({
-    date: null, merchant: null, amount: null, category: null, notes: null, paymentApp: null
+    date: null, merchant: null, amount: null, debit: null, credit: null, category: null, notes: null, paymentApp: null
   });
 
-  const [parsedTransactions, setParsedTransactions] = useState<Partial<Transaction>[]>([]);
+  const [parsedTransactions, setParsedTransactions] = useState<Partial<Transaction>[]>(initialTransactions);
+  const [skippedItems, setSkippedItems] = useState<{ rawText: string; reason: string }[]>([]);
   const [importSummary, setImportSummary] = useState({ id: "", imported: 0, skipped: 0, dups: 0 });
 
   const pickDocument = async (type: "CSV" | "Excel") => {
@@ -107,114 +142,87 @@ export function ImportWizardModal({ onClose }: { onClose: () => void }) {
     setLoading(true);
 
     requestAnimationFrame(() => {
-      parse<Record<string, string>>(rawText.trim(), {
-        header: true,
-        skipEmptyLines: true,
-        transformHeader: (h) => h.trim(),
-        complete: (results) => {
-          const hasStructuredData = results.data.length > 0 && results.meta.fields && results.meta.fields.length > 1;
+      const rawLines = rawText.split("\n").map(l => l.trim()).filter(l => l.length > 0);
 
-          if (hasStructuredData) {
-            setHeaders(results.meta.fields!);
+      // Rule 1: Go to MAPPING only if >=2 columns AND >=70% of non-blank rows have same col count
+      const parsedMatrix = rawLines.map(l =>
+        l.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map(c => c.replace(/^"|"$/g, "").trim())
+      );
+      const firstColCount = parsedMatrix.length > 0 ? parsedMatrix[0].length : 0;
+
+      const isStructuredCsv = firstColCount >= 2 && (
+        parsedMatrix.filter(row => row.length === firstColCount).length / parsedMatrix.length >= 0.7
+      );
+
+      if (isStructuredCsv) {
+        parse<Record<string, string>>(rawText.trim(), {
+          header: true,
+          skipEmptyLines: true,
+          transformHeader: (h) => h.trim(),
+          complete: (results) => {
+            setHeaders(results.meta.fields || []);
             setRows(results.data);
-            setMapping(autoDetectColumns(results.meta.fields!));
+            setMapping(autoDetectColumns(results.meta.fields || []));
             setSourceType("Text");
             setStep("MAPPING");
             setLoading(false);
-          } else {
-            const lines = rawText.split("\n").map(l => l.trim()).filter(l => l);
-            const txs: Partial<Transaction>[] = [];
-
-            for (let i = 0; i < lines.length; i += 3) {
-              const dateRaw = lines[i];
-              const merchantRaw = lines[i+1];
-              const amountRaw = lines[i+2];
-              if (dateRaw && merchantRaw && amountRaw) {
-                txs.push({
-                  id: `import-${Date.now()}-${i}`,
-                  merchant: merchantRaw,
-                  amount: parseAmount(amountRaw),
-                  timestamp: parseDate(dateRaw),
-                  categoryId: predictCategory(merchantRaw),
-                  paymentApp: "Pasted",
-                });
-              }
-            }
-
-            if (txs.length > 0) {
-              setParsedTransactions(txs);
-              setSourceType("Text");
-              setFileName("Pasted Content");
-              setStep("PREVIEW");
-            } else {
-              Alert.alert("Import Error", "Data format not recognized.");
-            }
-            setLoading(false);
           }
-        },
-        error: () => {
-          Alert.alert("Error", "Analysis failed.");
-          setLoading(false);
-        }
-      });
+        });
+      } else {
+        const result = extractTransactionsFromText(rawText, transactions, "Text");
+        setParsedTransactions(result.candidates.map(candidateToTransaction));
+        setSkippedItems(result.skipped);
+        setSourceType("Text");
+        setFileName("Pasted Content");
+        setStep("PREVIEW");
+        setLoading(false);
+      }
     });
   };
 
   const applyMapping = () => {
-    if (!mapping.date || !mapping.merchant || !mapping.amount) {
-        Alert.alert("Missing Mapping", "Please map at least Date, Merchant, and Amount.");
+    if (!mapping.date || !mapping.merchant || (!mapping.amount && !mapping.debit)) {
+        Alert.alert("Missing Mapping", "Please map Date, Merchant, and either Debit or Amount.");
         return;
     }
 
-    const txs = rows.map((row, i) => {
-        const merchant = row[mapping.merchant!] || "Unknown";
-        const catValue = mapping.category ? String(row[mapping.category]).toLowerCase().trim() : null;
-
-        let categoryId = predictCategory(merchant);
-
-        if (catValue && catValue !== "uncategorized" && catValue !== "other") {
-            const found = categories.find(c =>
-                c.id === catValue ||
-                c.name.toLowerCase() === catValue
-            );
-            if (found) categoryId = found.id;
-        }
-
-        return {
-            id: `import-${Date.now()}-${i}`,
-            merchant,
-            amount: parseAmount(row[mapping.amount!]),
-            timestamp: parseDate(row[mapping.date!]),
-            categoryId,
-            paymentApp: mapping.paymentApp ? (row[mapping.paymentApp] || "Imported") : "Imported",
-            reason: row[mapping.notes || ""] || "Imported log"
-        };
-    });
-
-    setParsedTransactions(txs);
+    const result = processCsvRowsToCandidates(rows, mapping, transactions);
+    setParsedTransactions(result.candidates.map(candidateToTransaction));
+    setSkippedItems(result.skipped);
     setStep("PREVIEW");
   };
 
   const handleFinalImport = () => {
     const sessionId = `session-${Date.now()}`;
-    const dups = parsedTransactions.filter(tx => isDuplicate(transactions, tx)).length;
-
-    const toImport = parsedTransactions.map(tx => ({
+    const duplicateItems = parsedTransactions.filter(tx => isDuplicate(transactions, tx));
+    const dups = duplicateItems.length;
+    const validTransactions = parsedTransactions.filter((tx) => {
+      const timestampValid = Boolean(tx.timestamp && !isNaN(new Date(tx.timestamp).getTime()));
+      return Number(tx.amount) > 0 && timestampValid;
+    });
+    const toImport = validTransactions
+      .filter((tx) => !isDuplicate(transactions, tx))
+      .map(tx => ({
         ...tx,
         importSessionId: sessionId,
         source: sourceType
-    } as Transaction));
+      } as Transaction));
+
+    if (toImport.length === 0) {
+      Alert.alert("Nothing to import", dups > 0 ? "All detected transactions are already in Pico." : "No valid debit transactions were found.");
+      return;
+    }
 
     const session: ImportSession = {
         id: sessionId,
         timestamp: new Date().toISOString(),
-        fileName: fileName || (sourceType === "Text" ? "Pasted Text" : "CSV Import"),
+        fileName: fileName || (sourceType === "Text" ? "Pasted Text" : sourceType === "Image Scan" ? "Scanned Image" : "CSV Import"),
         transactionCount: toImport.length,
         sourceType
     };
 
     importTransactions(toImport, session);
-    setImportSummary({ id: sessionId, imported: toImport.length, skipped: 0, dups });
+    setImportSummary({ id: sessionId, imported: toImport.length, skipped: skippedItems.length, dups });
     setStep("RESULT");
   };
 
@@ -282,14 +290,14 @@ export function ImportWizardModal({ onClose }: { onClose: () => void }) {
   const renderPasteStep = () => (
     <View style={styles.stepContainer}>
       <Text style={styles.stepTitle}>Paste Data</Text>
-      <Text style={styles.stepSub}>Paste transactions (Date, Merchant, Amount per line).</Text>
+      <Text style={styles.stepSub}>Paste one payment per line, for example: Swiggy 245 on 20-Oct-2026.</Text>
 
       <TextInput
         multiline
         style={styles.textArea}
         value={rawText}
         onChangeText={setRawText}
-        placeholder={"29 Jul\nZomato\n450\n28 Jul\nUber\n220"}
+        placeholder={"Swiggy 245 on 20-Oct-2026\nUber 180 on 20-Oct-2026"}
         placeholderTextColor={colors.textDisabled}
       />
 
@@ -307,13 +315,19 @@ export function ImportWizardModal({ onClose }: { onClose: () => void }) {
   const renderMappingStep = () => (
     <View style={styles.stepContainer}>
       <Text style={styles.stepTitle}>Map Columns</Text>
-      <Text style={styles.stepSub}>Match your CSV headers to MoneyOS fields.</Text>
+      <Text style={styles.stepSub}>Match your CSV headers to Pico fields.</Text>
 
       <ScrollView style={styles.mappingList}>
         {(Object.keys(mapping) as Array<keyof ColumnMapping>).map(key => (
           <View key={key} style={styles.mappingRow}>
             <Text style={styles.mappingLabel}>{key.toUpperCase()}</Text>
             <View style={styles.pickerRow}>
+                <Pressable
+                  onPress={() => setMapping({...mapping, [key]: null})}
+                  style={[styles.chip, mapping[key] === null && styles.chipActive]}
+                >
+                  <Text style={[styles.chipText, mapping[key] === null && styles.chipTextActive]}>None</Text>
+                </Pressable>
                 {headers.map(h => (
                     <Pressable
                         key={h}
@@ -334,42 +348,116 @@ export function ImportWizardModal({ onClose }: { onClose: () => void }) {
     </View>
   );
 
-  const renderPreviewStep = () => (
-    <View style={styles.stepContainer}>
-      <Text style={styles.stepTitle}>Review & Confirm</Text>
-      <Text style={styles.stepSub}>Found {parsedTransactions.length} transactions.</Text>
+  const renderPreviewStep = () => {
+    const detectedMonthText = (() => {
+      if (parsedTransactions.length === 0) return null;
+      const months = Array.from(new Set(parsedTransactions.map(t => {
+        const d = t.timestamp ? new Date(t.timestamp) : new Date();
+        return `${d.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}`;
+      }))).filter(Boolean);
 
-      <FlatList
-        data={parsedTransactions}
-        keyExtractor={(item) => item.id!}
-        renderItem={({ item }) => {
-            const isDup = isDuplicate(transactions, item);
-            return (
-                <View style={[styles.previewRow, isDup && styles.previewRowDup]}>
-                    <View style={styles.previewLead}>
-                        <Text style={styles.previewMerchant}>{item.merchant}</Text>
-                        <Text style={styles.previewDate}>{new Date(item.timestamp!).toLocaleDateString()}</Text>
-                    </View>
-                    <View style={styles.previewEnd}>
-                        <Text style={styles.previewAmount}>₹{item.amount?.toLocaleString()}</Text>
-                        {isDup && <Text style={styles.dupBadge}>DUPLICATE</Text>}
-                    </View>
-                </View>
-            );
-        }}
-        style={styles.previewList}
-      />
+      if (months.length === 1) {
+        return `This transaction will be added to ${months[0]} because that is the detected transaction month.`;
+      } else if (months.length > 1) {
+        return `Transactions will be added to their detected months (${months.join(", ")}).`;
+      }
+      return null;
+    })();
 
-      <View style={styles.actionRow}>
-        <Pressable onPress={() => setStep(sourceType === "Text" ? "PASTE" : "MAPPING")} style={styles.secondaryBtn}>
+    return (
+      <View style={styles.stepContainer}>
+        <Text style={styles.stepTitle}>Review & Confirm</Text>
+        <Text style={styles.stepSub}>Found {parsedTransactions.length} {parsedTransactions.length === 1 ? "transaction" : "transactions"}. Tap name to edit if needed.</Text>
+
+        {detectedMonthText && (
+          <View style={styles.detectedMonthBanner}>
+            <Ionicons name="calendar-outline" size={16} color={colors.primary} />
+            <Text style={styles.detectedMonthBannerText}>{detectedMonthText}</Text>
+          </View>
+        )}
+
+        <FlatList
+          data={parsedTransactions}
+          keyExtractor={(item) => item.id!}
+          renderItem={({ item }) => {
+              const isDup = isDuplicate(transactions, item);
+              return (
+                  <View style={[styles.previewRow, isDup && styles.previewRowDup]}>
+                      <View style={styles.previewLead}>
+                          <TextInput
+                            style={styles.previewMerchantInput}
+                            value={item.merchant}
+                            onChangeText={(newMerchant) => {
+                              setParsedTransactions(prev => prev.map(t => t.id === item.id ? { ...t, merchant: newMerchant } : t));
+                            }}
+                            placeholder="Merchant name"
+                            placeholderTextColor={colors.textDisabled}
+                          />
+                          <Text style={styles.previewDate}>
+                            {new Date(item.timestamp!).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
+                            {item.reason ? ` · ${item.reason}` : ""}
+                          </Text>
+                      </View>
+                      <View style={styles.previewEnd}>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+                            <Text style={styles.previewAmount}>₹</Text>
+                            <TextInput
+                              style={styles.previewAmountInput}
+                              value={item.amount ? String(item.amount) : ""}
+                              onChangeText={(newAmountStr) => {
+                                const num = parseFloat(newAmountStr.replace(/[^\d.]/g, ""));
+                                setParsedTransactions(prev => prev.map(t => t.id === item.id ? { ...t, amount: isNaN(num) ? 0 : num } : t));
+                              }}
+                              keyboardType="numeric"
+                              placeholder="0"
+                              placeholderTextColor={colors.textDisabled}
+                            />
+                          </View>
+                          {isDup && <Text style={styles.dupBadge}>DUPLICATE</Text>}
+                      </View>
+                  </View>
+              );
+          }}
+          ListFooterComponent={
+            skippedItems.length > 0 ? (
+              <View style={styles.skippedSection}>
+                <Text style={styles.skippedSectionTitle}>Skipped ({skippedItems.length})</Text>
+                {skippedItems.map((item, idx) => (
+                  <View key={idx} style={styles.skippedRow}>
+                    <View style={styles.skippedLead}>
+                      <Text style={styles.skippedText} numberOfLines={1}>{item.rawText}</Text>
+                      <Text style={styles.skippedReason}>{item.reason}</Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : null
+          }
+          style={styles.previewList}
+        />
+
+        <View style={styles.actionRow}>
+          <Pressable
+            onPress={() => {
+              if (sourceType === "Text" && rawText.length > 0) {
+                setStep("PASTE");
+              } else if (headers.length > 0) {
+                setStep("MAPPING");
+              } else {
+                setStep("SOURCE");
+              }
+            }}
+            style={styles.secondaryBtn}
+          >
             <Text style={styles.secondaryBtnText}>Back</Text>
-        </Pressable>
-        <Pressable onPress={handleFinalImport} style={styles.primaryBtnSmall}>
+          </Pressable>
+          <Pressable onPress={handleFinalImport} style={styles.primaryBtnSmall}>
             <Text style={styles.primaryBtnText}>Confirm Import</Text>
-        </Pressable>
+          </Pressable>
+        </View>
       </View>
-    </View>
-  );
+    );
+  };
 
   const renderResultStep = () => (
     <View style={styles.stepContainer}>
@@ -405,9 +493,11 @@ export function ImportWizardModal({ onClose }: { onClose: () => void }) {
     </View>
   );
 
+  const topPadding = Math.max(insets.top, 16) + 8;
+
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: topPadding }]}>
         <Text style={styles.headerTitle}>Import Wizard</Text>
         <Pressable onPress={onClose} style={styles.closeBtn}>
           <Ionicons name="close" size={20} color={colors.textPrimary} />
@@ -434,8 +524,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.borderSubtle,
     backgroundColor: colors.bgSurface
@@ -447,7 +537,12 @@ const styles = StyleSheet.create({
     color: colors.textPrimary
   },
   closeBtn: {
-    padding: 4
+    width: 32,
+    height: 32,
+    borderRadius: radius.full,
+    backgroundColor: colors.bgElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   content: {
     flex: 1,
@@ -469,6 +564,23 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     marginBottom: spacing.xs
   },
+  detectedMonthBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.primaryContainer,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 4,
+  },
+  detectedMonthBannerText: {
+    flex: 1,
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+    color: colors.primary,
+    lineHeight: 16,
+  },
   sourceList: {
     gap: spacing.sm
   },
@@ -477,7 +589,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: spacing.lg,
     backgroundColor: colors.bgSurface,
-    borderRadius: radius["2xl"],
+    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
     gap: spacing.md,
@@ -609,6 +721,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.textPrimary
   },
+  previewMerchantInput: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+    color: colors.textPrimary,
+    paddingVertical: 0,
+    paddingHorizontal: 0,
+  },
   previewDate: {
     fontFamily: fontFamily.body,
     fontSize: 12,
@@ -623,6 +742,15 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.textPrimary
   },
+  previewAmountInput: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+    color: colors.textPrimary,
+    paddingVertical: 0,
+    paddingHorizontal: 0,
+    minWidth: 40,
+    textAlign: "right",
+  },
   dupBadge: {
     fontSize: 10,
     fontFamily: fontFamily.bodyMedium,
@@ -631,6 +759,37 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: radius.pill
+  },
+  skippedSection: {
+    marginTop: spacing.lg,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSubtle,
+    gap: spacing.xs,
+  },
+  skippedSectionTitle: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 13,
+    color: colors.textSecondary,
+    marginBottom: 4,
+  },
+  skippedRow: {
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderSubtle,
+  },
+  skippedLead: {
+    gap: 2,
+  },
+  skippedText: {
+    fontFamily: fontFamily.body,
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  skippedReason: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 11,
+    color: colors.negative,
   },
   actionRow: {
     flexDirection: 'row',
@@ -657,7 +816,7 @@ const styles = StyleSheet.create({
   },
   summaryCard: {
     backgroundColor: colors.bgSurface,
-    borderRadius: radius["2xl"],
+    borderRadius: radius.lg,
     padding: spacing.lg,
     borderWidth: 1,
     borderColor: colors.borderSubtle,

@@ -41,6 +41,6 @@ describe("Phase 0: Characterization of Notification Capture Fields", () => {
     if (!refund) return;
 
     expect(refund.amount).toBe(250);
-    expect(refund.merchant).toBe("Bank Debit");
+    expect(refund.merchant).toBe("Starbucks");
   });
 });

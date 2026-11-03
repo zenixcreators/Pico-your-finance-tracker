@@ -93,11 +93,11 @@ describe("Notification Capture Pipeline Audit Test Suite (Item 6 & 7)", () => {
 
     test("category resolution with custom categories and deleted Food category", () => {
       const customCategories: Category[] = [
-        { id: "groceries_custom", name: "Daily Groceries" },
-        { id: "rides", name: "Cab & Travel" },
-        { id: "shopping_online", name: "Online Shopping" },
-        { id: "utility_bills", name: "Monthly Bills" },
-        { id: "uncategorized", name: "Other Expenses" },
+        { id: "groceries_custom", name: "Daily Groceries", emoji: "cart" },
+        { id: "rides", name: "Cab & Travel", emoji: "car" },
+        { id: "shopping_online", name: "Online Shopping", emoji: "bag" },
+        { id: "utility_bills", name: "Monthly Bills", emoji: "flash" },
+        { id: "uncategorized", name: "Other Expenses", emoji: "pricetag" },
       ];
 
       // Food category is DELETED in this custom list
@@ -120,8 +120,8 @@ describe("Notification Capture Pipeline Audit Test Suite (Item 6 & 7)", () => {
 
     test("headless path loads categories but NEVER persists or modifies storage", async () => {
       const userCategories: Category[] = [
-        { id: "custom_1", name: "Custom One" },
-        { id: "uncategorized", name: "Uncategorized" },
+        { id: "custom_1", name: "Custom One", emoji: "star" },
+        { id: "uncategorized", name: "Uncategorized", emoji: "tag" },
       ];
 
       await AsyncStorage.setItem("pico:v1", JSON.stringify({ categories: userCategories, transactions: [] }));

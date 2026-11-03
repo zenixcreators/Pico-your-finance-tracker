@@ -3,9 +3,6 @@ import { headlessNotificationHandler } from "../registerHeadless";
 import { transactionRepository } from "@/state/transactionRepository";
 import { postPendingPaymentNotification } from "@/services/notificationManager";
 
-jest.mock("@/widgets/pushWidgetPayload", () => ({
-  pushWidgetPayload: jest.fn(async () => {}),
-}));
 
 jest.mock("@/services/notificationManager", () => ({
   postPendingPaymentNotification: jest.fn(async () => {}),

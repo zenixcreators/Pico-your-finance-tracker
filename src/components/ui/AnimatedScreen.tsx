@@ -21,12 +21,8 @@ export function AnimatedScreen({ children, style }: AnimatedScreenProps) {
     return <View style={[{ flex: 1 }, style]}>{children}</View>;
   }
 
-  // Key updates when focused to trigger entrance animation on tab focus, without unmounting when unfocused
-  const focusKey = isFocused ? 'focused' : 'unfocused';
-
   return (
     <Animated.View
-      key={focusKey}
       entering={isFocused ? FadeInDown.duration(animationTokens.duration.slow).easing(animationTokens.easing) : undefined}
       style={[{ flex: 1 }, style]}
     >
@@ -54,7 +50,6 @@ export function StaggeredRow({ children, index, style }: StaggeredRowProps) {
 
   return (
     <Animated.View
-      key={isFocused ? `row-${index}-focused` : `row-${index}`}
       entering={
         isFocused
           ? FadeInDown.delay(delay)

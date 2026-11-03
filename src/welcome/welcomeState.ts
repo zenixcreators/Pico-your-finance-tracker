@@ -1,12 +1,16 @@
 let welcomeShown = false;
+let onboardingSkipped = false;
 
 export function startWelcome(hasOnboarded: boolean): boolean {
-  if (welcomeShown) return false;
+  if (onboardingSkipped) return false;
   if (!hasOnboarded) {
+    onboardingSkipped = true;
     welcomeShown = true;
     return false;
   }
-  welcomeShown = true;
+  // A foreground launch gets a fresh welcome sequence. The flag is retained
+  // for onboarding/skip coordination, but reopening the app must replay it.
+  welcomeShown = false;
   return true;
 }
 
@@ -20,6 +24,7 @@ export function markWelcomeShown(): void {
 
 export function resetWelcomeForTests(): void {
   welcomeShown = false;
+  onboardingSkipped = false;
 }
 
 export function getGreeting(hour: number, userName: string): string {

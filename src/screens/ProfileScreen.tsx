@@ -1,25 +1,33 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { useIsFocused } from "@react-navigation/native";
+import { LinearGradient } from "expo-linear-gradient";
+import Animated, { useReducedMotion } from "react-native-reanimated";
+import { getSectionEntering } from "@/animations/motion";
 
 import { useMoneyStore } from "@/state/MoneyStore";
-import { colors } from "@/theme/colors";
+import { colors, darkColors, withOpacity } from "@/theme/colors";
 import { layout, radius, spacing } from "@/theme/spacing";
 import { fontFamily } from "@/theme/typography";
 import { DebugLogsScreen } from "./DebugLogsScreen";
 import { NothingBackground } from "@/components/ui/NothingBackground";
 import { AnimatedScreen } from "@/components/ui/AnimatedScreen";
 import { SectionLabel } from "@/components/ui/SectionLabel";
-import { StatCard } from "@/components/ui/StatCard";
 import { ListRow } from "@/components/ui/ListRow";
 import { ImportHistoryScreen } from "./ImportHistoryScreen";
-import { exportTransactions } from "@/utils/exporterUtils";
-import { hasSecurePin, setSecurePin } from "@/utils/security";
+import { hasSecurePin } from "@/utils/security";
 import { SetPinModal } from "@/components/modals/SetPinModal";
+import { ExportModal } from "@/components/modals/ExportModal";
+import { PermissionGuideModal } from "@/components/modals/PermissionGuideModal";
 
 export function ProfileScreen() {
   const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
+  const reduceMotion = useReducedMotion();
+  const isDark = false;
+  const focusKey = isFocused ? "focused" : "unfocused";
   const {
     categories,
     clearAllData,
@@ -31,11 +39,17 @@ export function ProfileScreen() {
   } = useMoneyStore();
   const [showDebug, setShowDebug] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
   const [showSetPin, setShowSetPin] = useState(false);
+  const [showPermissionGuideModal, setShowPermissionGuideModal] = useState(false);
+  const [isPermissionGranted, setIsPermissionGranted] = useState(false);
   const [permissionState, setPermissionState] = useState<string | null>(null);
 
   const [monthlyBudgetText, setMonthlyBudgetText] = useState<string>("");
   const [dailyLimitText, setDailyLimitText] = useState<string>("");
+
+  const currencySymbol = settings.currency || "₹";
+  const userInitial = settings.userName ? settings.userName.charAt(0).toUpperCase() : "U";
 
   useEffect(() => {
     setMonthlyBudgetText(settings.monthlyBudget ? String(settings.monthlyBudget) : "");
@@ -57,11 +71,11 @@ export function ProfileScreen() {
   const refreshPermissionState = useCallback(async () => {
     const status = await checkNotificationPermission();
     if (status === "authorized") {
-      setPermissionState("Permission active.");
-    } else if (status === "denied") {
-      setPermissionState("Access required. Tap to enable.");
+      setIsPermissionGranted(true);
+      setPermissionState("Auto-capture active & monitoring");
     } else {
-      setPermissionState("Status: " + status);
+      setIsPermissionGranted(false);
+      setPermissionState("Access required · Tap to enable");
     }
   }, [checkNotificationPermission]);
 
@@ -75,11 +89,8 @@ export function ProfileScreen() {
     return () => sub.remove();
   }, [refreshPermissionState]);
 
-  const handleRequestPermissions = async () => {
-    await requestPermissions();
-    setTimeout(() => {
-      refreshPermissionState();
-    }, 1000);
+  const handleRequestPermissions = () => {
+    setShowPermissionGuideModal(true);
   };
 
   const handleBatterySettings = () => {
@@ -95,15 +106,7 @@ export function ProfileScreen() {
   };
 
   const handleExport = () => {
-    Alert.alert(
-      "Export data",
-      "Archive your complete history to local storage.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "CSV format", onPress: () => exportTransactions(transactions, categories, "CSV") },
-        { text: "Text format", onPress: () => exportTransactions(transactions, categories, "TXT") }
-      ]
-    );
+    setShowExportModal(true);
   };
 
   const confirmReset = () => {
@@ -137,18 +140,27 @@ export function ProfileScreen() {
 
   return (
     <View style={styles.screen}>
-      <NothingBackground tabName="Profile" />
+      <View style={styles.backgroundClip} pointerEvents="none">
+        <NothingBackground tabName="Profile" />
+        <LinearGradient
+          colors={["transparent", isDark ? darkColors.bgBase : colors.bgBase]}
+          style={styles.gradientOverlay}
+        />
+      </View>
+
       <AnimatedScreen>
         <ScrollView
           contentContainerStyle={[styles.content, { paddingTop: topPadding, paddingBottom: bottomPadding }]}
           showsVerticalScrollIndicator={false}
         >
           {/* Top Title */}
-          <View style={styles.header}>
-            <Pressable onLongPress={() => setShowDebug(true)} delayLongPress={2000}>
-              <Text style={styles.title}>{settings.userName || "haneef"}</Text>
-            </Pressable>
-          </View>
+          <Animated.View
+            key={`${focusKey}-sec-0`}
+            style={styles.header}
+            entering={reduceMotion ? undefined : getSectionEntering(0)}
+          >
+            <Text style={styles.title}>Settings</Text>
+          </Animated.View>
 
           <Modal visible={showDebug} animationType="slide">
             <DebugLogsScreen onBack={() => setShowDebug(false)} />
@@ -163,41 +175,58 @@ export function ProfileScreen() {
             }}
           />
 
-          {/* Stat Cards (Transactions, Categories) */}
-          <View style={styles.statsRow}>
-            <StatCard value={transactions.length} label="Transactions" />
-            <StatCard value={categories.length} label="Categories" />
-          </View>
+          <ExportModal
+            visible={showExportModal}
+            onClose={() => setShowExportModal(false)}
+            transactions={transactions}
+            categories={categories}
+          />
 
-          {/* Section: Data Management */}
-          <View style={styles.section}>
-            <SectionLabel style={styles.sectionLabel}>Data management</SectionLabel>
-            <View style={styles.card}>
-              <ListRow
-                title="Import history"
-                subtitle="Migrate logs from CSV or text"
-                icon="cloud-upload-outline"
-                rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
-                onPress={() => setShowImport(true)}
-              />
-              <View style={styles.divider} />
-              <ListRow
-                title="Export history"
-                subtitle="Save all transactions as CSV/TXT"
-                icon="share-outline"
-                rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
-                onPress={handleExport}
-              />
-            </View>
-          </View>
+          {/* GROUP 1: ACCOUNT & BUDGETS */}
+          <Animated.View
+            key={`${focusKey}-sec-1`}
+            style={styles.section}
+            entering={reduceMotion ? undefined : getSectionEntering(1)}
+          >
+            <SectionLabel style={styles.sectionLabel}>ACCOUNT & BUDGETS</SectionLabel>
+            <View style={styles.groupCard}>
+              {/* Profile Hero Header */}
+              <Pressable
+                onLongPress={() => setShowDebug(true)}
+                delayLongPress={2000}
+                style={styles.profileHeaderRow}
+              >
+                <View style={styles.avatarCircle}>
+                  <Text style={styles.avatarText}>{userInitial}</Text>
+                </View>
+                <View style={styles.profileMeta}>
+                  <Text style={styles.userNameText}>{settings.userName || "User"}</Text>
+                  <Text style={styles.userSubText}>Personal preferences & targets</Text>
+                </View>
+              </Pressable>
 
-          {/* Section: Personal Details */}
-          <View style={styles.section}>
-            <SectionLabel style={styles.sectionLabel}>Personal details</SectionLabel>
-            <View style={styles.card}>
+              <View style={styles.dividerFull} />
+
+              {/* Embedded Stat Counters */}
+              <View style={styles.statsRow}>
+                <View style={styles.statPill}>
+                  <Text style={styles.statVal}>{transactions.length}</Text>
+                  <Text style={styles.statLbl}>Transactions</Text>
+                </View>
+                <View style={styles.statPill}>
+                  <Text style={styles.statVal}>{categories.length}</Text>
+                  <Text style={styles.statLbl}>Categories</Text>
+                </View>
+              </View>
+
+              <View style={styles.dividerFull} />
+
               <ListRow
-                title="Display name"
+                title="Display Name"
+                subtitle="Your profile name in app"
                 icon="person-outline"
+                iconColor="#1A73E8"
+                iconBg="rgba(26, 115, 232, 0.12)"
                 rightElement={
                   <TextInput
                     style={styles.settingInput}
@@ -208,10 +237,15 @@ export function ProfileScreen() {
                   />
                 }
               />
+
               <View style={styles.divider} />
+
               <ListRow
-                title="Currency symbol"
+                title="Currency"
+                subtitle="Preferred currency symbol"
                 icon="cash-outline"
+                iconColor="#0D9488"
+                iconBg="rgba(13, 148, 136, 0.12)"
                 rightElement={
                   <TextInput
                     style={styles.settingInput}
@@ -223,54 +257,142 @@ export function ProfileScreen() {
                   />
                 }
               />
-            </View>
-          </View>
 
-          {/* Section: Financial Targets */}
-          <View style={styles.section}>
-            <SectionLabel style={styles.sectionLabel}>Financial targets</SectionLabel>
-            <View style={styles.card}>
-              <ListRow
-                title="Monthly budget"
-                icon="wallet-outline"
-                rightElement={
-                  <TextInput
-                    style={styles.settingInput}
-                    keyboardType="number-pad"
-                    value={monthlyBudgetText}
-                    onChangeText={handleMonthlyBudgetChange}
-                    placeholder="0"
-                    placeholderTextColor={colors.textDisabled}
-                    maxLength={8}
-                  />
-                }
-              />
               <View style={styles.divider} />
+
               <ListRow
-                title="Daily budget"
-                icon="speedometer-outline"
+                title="Monthly Budget"
+                subtitle="Total spending limit per month"
+                icon="wallet-outline"
+                iconColor="#2563EB"
+                iconBg="rgba(37, 99, 235, 0.12)"
                 rightElement={
-                  <TextInput
-                    style={styles.settingInput}
-                    keyboardType="number-pad"
-                    value={dailyLimitText}
-                    onChangeText={handleDailyLimitChange}
-                    placeholder="0"
-                    placeholderTextColor={colors.textDisabled}
-                    maxLength={8}
-                  />
+                  <View style={styles.inputWithPrefix}>
+                    <Text style={styles.prefixText}>{currencySymbol}</Text>
+                    <TextInput
+                      style={styles.settingInput}
+                      keyboardType="number-pad"
+                      value={monthlyBudgetText}
+                      onChangeText={handleMonthlyBudgetChange}
+                      placeholder="0"
+                      placeholderTextColor={colors.textDisabled}
+                      maxLength={8}
+                    />
+                  </View>
+                }
+              />
+
+              <View style={styles.divider} />
+
+              <ListRow
+                title="Daily Limit"
+                subtitle="Target spending cap per day"
+                icon="speedometer-outline"
+                iconColor="#D97706"
+                iconBg="rgba(217, 119, 6, 0.12)"
+                rightElement={
+                  <View style={styles.inputWithPrefix}>
+                    <Text style={styles.prefixText}>{currencySymbol}</Text>
+                    <TextInput
+                      style={styles.settingInput}
+                      keyboardType="number-pad"
+                      value={dailyLimitText}
+                      onChangeText={handleDailyLimitChange}
+                      placeholder="0"
+                      placeholderTextColor={colors.textDisabled}
+                      maxLength={8}
+                    />
+                  </View>
                 }
               />
             </View>
-          </View>
+          </Animated.View>
 
-          {/* Section: Security & Privacy */}
-          <View style={styles.section}>
-            <SectionLabel style={styles.sectionLabel}>Security & privacy</SectionLabel>
-            <View style={styles.card}>
+          {/* GROUP 2: AUTO-CAPTURE & DATA */}
+          <Animated.View
+            key={`${focusKey}-sec-2`}
+            style={styles.section}
+            entering={reduceMotion ? undefined : getSectionEntering(2)}
+          >
+            <SectionLabel style={styles.sectionLabel}>AUTO-CAPTURE & DATA</SectionLabel>
+            <View style={styles.groupCard}>
               <ListRow
-                title="App lock"
+                title="Auto-Capture"
+                subtitle={permissionState || undefined}
+                icon="shield-checkmark-outline"
+                iconColor="#10B981"
+                iconBg="rgba(16, 185, 129, 0.12)"
+                rightElement={
+                  isPermissionGranted ? (
+                    <View style={styles.grantedBadge}>
+                      <Ionicons name="checkmark-circle" size={14} color={colors.positive} />
+                      <Text style={styles.grantedBadgeText}>Active</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.disabledBadge}>
+                      <Text style={styles.disabledBadgeText}>Enable</Text>
+                      <Ionicons name="chevron-forward" size={14} color={colors.negative} />
+                    </View>
+                  )
+                }
+                onPress={handleRequestPermissions}
+              />
+
+              {Platform.OS === "android" && (
+                <>
+                  <View style={styles.divider} />
+                  <ListRow
+                    title="Battery Settings"
+                    subtitle="Set unrestricted for background capture"
+                    icon="battery-charging-outline"
+                    iconColor="#F59E0B"
+                    iconBg="rgba(245, 158, 11, 0.12)"
+                    rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
+                    onPress={handleBatterySettings}
+                  />
+                </>
+              )}
+
+              <View style={styles.divider} />
+
+              <ListRow
+                title="Import Data"
+                subtitle="Import CSV statements or text"
+                icon="cloud-upload-outline"
+                iconColor="#6366F1"
+                iconBg="rgba(99, 102, 241, 0.12)"
+                rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
+                onPress={() => setShowImport(true)}
+              />
+
+              <View style={styles.divider} />
+
+              <ListRow
+                title="Export Data"
+                subtitle="Share formatted transaction logs"
+                icon="share-outline"
+                iconColor="#8B5CF6"
+                iconBg="rgba(139, 92, 246, 0.12)"
+                rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
+                onPress={handleExport}
+              />
+            </View>
+          </Animated.View>
+
+          {/* GROUP 3: SECURITY & PRIVACY */}
+          <Animated.View
+            key={`${focusKey}-sec-3`}
+            style={styles.section}
+            entering={reduceMotion ? undefined : getSectionEntering(3)}
+          >
+            <SectionLabel style={styles.sectionLabel}>SECURITY & PRIVACY</SectionLabel>
+            <View style={styles.groupCard}>
+              <ListRow
+                title="App Lock"
+                subtitle="Require PIN passcode to open app"
                 icon="lock-closed-outline"
+                iconColor="#4F46E5"
+                iconBg="rgba(79, 70, 229, 0.12)"
                 rightElement={
                   <Switch
                     value={settings.lockEnabled}
@@ -280,29 +402,37 @@ export function ProfileScreen() {
                   />
                 }
               />
+
               {settings.lockEnabled && (
                 <>
                   <View style={styles.divider} />
                   <ListRow
                     title="Change PIN"
-                    subtitle="Set a custom passcode for app lock"
+                    subtitle="Update custom security PIN"
                     icon="key-outline"
+                    iconColor="#059669"
+                    iconBg="rgba(5, 150, 105, 0.12)"
                     rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
                     onPress={handlePromptChangePin}
                   />
                 </>
               )}
+
               <View style={styles.divider} />
+
               <ListRow
-                title="Fingerprint / Face ID"
+                title="Biometrics"
+                subtitle="Unlock with Fingerprint or Face ID"
                 icon="finger-print-outline"
+                iconColor="#EC4899"
+                iconBg="rgba(236, 72, 153, 0.12)"
                 rightElement={
                   <Switch
                     value={settings.biometricEnabled}
                     onValueChange={(val) => {
                       updateSettings({
                         biometricEnabled: val,
-                        lockEnabled: val ? true : settings.lockEnabled
+                        lockEnabled: val ? true : settings.lockEnabled,
                       });
                     }}
                     trackColor={{ false: colors.bgMuted, true: colors.primaryContainer }}
@@ -310,11 +440,15 @@ export function ProfileScreen() {
                   />
                 }
               />
+
               <View style={styles.divider} />
+
               <ListRow
-                title="Auto-add trusted merchants"
-                subtitle="Automatically confirm purchases from frequent merchants"
+                title="Trusted Merchants"
+                subtitle="Auto-confirm frequent purchases"
                 icon="checkmark-circle-outline"
+                iconColor="#10B981"
+                iconBg="rgba(16, 185, 129, 0.12)"
                 rightElement={
                   <Switch
                     value={settings.autoAddTrustedMerchants}
@@ -324,10 +458,15 @@ export function ProfileScreen() {
                   />
                 }
               />
+
               <View style={styles.divider} />
+
               <ListRow
-                title="Privacy mask"
+                title="Privacy Mask"
+                subtitle="Hide balances on main screens"
                 icon="eye-off-outline"
+                iconColor="#64748B"
+                iconBg="rgba(100, 116, 139, 0.12)"
                 rightElement={
                   <Switch
                     value={settings.privacyMode}
@@ -338,41 +477,7 @@ export function ProfileScreen() {
                 }
               />
             </View>
-          </View>
-
-          {/* On-Device Privacy Note */}
-          <View style={styles.privacyNoteBox}>
-            <Ionicons name="shield-checkmark" size={16} color={colors.primary} />
-            <Text style={styles.privacyNoteText}>
-              All parsing is on-device. Raw message text is never stored, only extracted fields.
-            </Text>
-          </View>
-
-          {/* Section: Diagnostics */}
-          <View style={styles.section}>
-            <SectionLabel style={styles.sectionLabel}>Diagnostics</SectionLabel>
-            <View style={styles.card}>
-              <ListRow
-                title="Listener service"
-                subtitle={permissionState || undefined}
-                icon="shield-checkmark-outline"
-                rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
-                onPress={handleRequestPermissions}
-              />
-              {Platform.OS === "android" ? (
-                <>
-                  <View style={styles.divider} />
-                  <ListRow
-                    title="Battery optimization"
-                    subtitle="Set to Unrestricted for background capture"
-                    icon="battery-charging-outline"
-                    rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
-                    onPress={handleBatterySettings}
-                  />
-                </>
-              ) : null}
-            </View>
-          </View>
+          </Animated.View>
 
           {/* Reset Action */}
           <Pressable onPress={confirmReset} style={styles.dangerZone}>
@@ -380,6 +485,17 @@ export function ProfileScreen() {
           </Pressable>
         </ScrollView>
       </AnimatedScreen>
+
+      <PermissionGuideModal
+        visible={showPermissionGuideModal}
+        onClose={() => setShowPermissionGuideModal(false)}
+        onGrantPermission={async () => {
+          await requestPermissions();
+          setTimeout(() => {
+            refreshPermissionState();
+          }, 1000);
+        }}
+      />
     </View>
   );
 }
@@ -389,75 +505,178 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bgBase,
     flex: 1,
   },
+  backgroundClip: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 280,
+    overflow: "hidden",
+  },
+  gradientOverlay: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 100,
+  },
   content: {
-    paddingHorizontal: 16,
-    paddingTop: 16, // 16px padding below status bar
+    paddingHorizontal: spacing.md,
+    gap: spacing.md,
   },
   header: {
-    marginBottom: 16, // 16px space below title
+    marginBottom: 2,
   },
   title: {
     fontFamily: fontFamily.display,
-    fontSize: 28, // 28px Figtree Medium
-    fontWeight: "500",
-    color: colors.textPrimary, // #202124
-  },
-  statsRow: {
-    flexDirection: 'row',
-    gap: 12, // 12px gap between side-by-side cards
+    fontSize: 20,
+    fontWeight: "600",
+    color: colors.textPrimary,
   },
   section: {
-    marginTop: 24, // 24px above section label
+    gap: 6,
   },
   sectionLabel: {
-    marginBottom: 8, // 8px between label and its card
+    paddingLeft: 4,
   },
-  card: {
-    backgroundColor: colors.bgSurface, // White fill
-    borderRadius: radius.card,         // Radius 24
+  groupCard: {
+    backgroundColor: colors.bgSurface,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,  // 1px #DADCE0 border
-    overflow: 'hidden',
+    borderColor: colors.borderSubtle,
+    overflow: "hidden",
   },
-  settingInput: {
-    fontFamily: fontFamily.bodyMedium,
+  profileHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    gap: spacing.md,
+  },
+  avatarCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.full,
+    backgroundColor: colors.primaryContainer,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarText: {
+    fontFamily: fontFamily.display,
     fontSize: 16,
+    color: colors.primary,
+    fontWeight: "600",
+  },
+  profileMeta: {
+    flex: 1,
+    gap: 1,
+  },
+  userNameText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+    fontWeight: "600",
     color: colors.textPrimary,
-    textAlign: 'right',
-    minWidth: 80,
-    padding: 0,
-    margin: 0,
+  },
+  userSubText: {
+    fontFamily: fontFamily.body,
+    fontSize: 11,
+    color: colors.textSecondary,
+  },
+  statsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 10,
+    backgroundColor: colors.bgSurface,
+  },
+  statPill: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: colors.bgElevated,
+    borderRadius: radius.md,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  statVal: {
+    fontFamily: fontFamily.display,
+    fontSize: 14,
+    fontWeight: "600",
+    color: colors.textPrimary,
+  },
+  statLbl: {
+    fontFamily: fontFamily.body,
+    fontSize: 11,
+    color: colors.textSecondary,
+  },
+  dividerFull: {
+    height: 1,
+    backgroundColor: colors.borderSubtle,
   },
   divider: {
     height: 1,
-    backgroundColor: colors.borderSubtle, // 1px #DADCE0
-    marginLeft: 16,                      // Inset 16px from left
+    backgroundColor: colors.borderSubtle,
+    marginLeft: 48,
+  },
+  inputWithPrefix: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  prefixText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+    color: colors.textSecondary,
+  },
+  settingInput: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+    color: colors.textPrimary,
+    textAlign: "right",
+    minWidth: 60,
+    padding: 0,
+    margin: 0,
+  },
+  grantedBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: withOpacity(colors.positive, 0.12),
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  grantedBadgeText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
+    color: colors.positive,
+  },
+  disabledBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: withOpacity(colors.negative, 0.12),
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  disabledBadgeText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
+    color: colors.negative,
   },
   dangerZone: {
-    marginTop: 24,
-    paddingVertical: 16,
-    alignItems: 'center',
+    marginTop: spacing.md,
+    paddingVertical: spacing.md,
+    alignItems: "center",
   },
   dangerText: {
     fontFamily: fontFamily.bodyMedium,
     fontSize: 14,
     color: colors.negative,
-  },
-  privacyNoteBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: colors.primaryContainer,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: radius.card,
-    marginTop: 16,
-  },
-  privacyNoteText: {
-    fontFamily: fontFamily.body,
-    fontSize: 12,
-    color: colors.primary,
-    flex: 1,
-    lineHeight: 18,
   },
 });

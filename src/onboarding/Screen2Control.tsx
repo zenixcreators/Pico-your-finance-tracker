@@ -25,7 +25,7 @@ type Screen2ControlProps = {
 };
 
 export function Screen2Control({ onNext, replayTrigger = 0 }: Screen2ControlProps) {
-  const appName = Constants.expoConfig?.name || "MoneyOS";
+  const appName = Constants.expoConfig?.name || "Pico";
   const reduceMotion = useReducedMotion();
 
   const [reviewState, setReviewState] = useState<"pending" | "confirmed" | "dismissed">("pending");

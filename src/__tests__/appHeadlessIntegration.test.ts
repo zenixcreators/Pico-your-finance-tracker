@@ -2,9 +2,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { headlessNotificationHandler } from "@/headless/registerHeadless";
 import { transactionRepository } from "@/state/transactionRepository";
 
-jest.mock("@/widgets/pushWidgetPayload", () => ({
-  pushWidgetPayload: jest.fn(async () => {}),
-}));
 
 jest.mock("@/services/notificationManager", () => ({
   postPendingPaymentNotification: jest.fn(async () => {}),

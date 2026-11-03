@@ -7,7 +7,6 @@ import { processNotification, ProcessNotificationDeps } from "@/utils/processNot
 import { transactionRepository, Transaction } from "@/state/transactionRepository";
 import { getMerchantMemoryMap } from "@/state/merchantMemory";
 import { postPendingPaymentNotification, updateSummaryNotification } from "@/services/notificationManager";
-import { pushWidgetPayload } from "@/widgets/pushWidgetPayload";
 import notifee from "@/services/notifeeSafe";
 
 const NOTIFICATION_DEBUG_KEY = "pico:notificationDebug:v1";
@@ -30,34 +29,6 @@ export async function appendNotificationDebug(message: string) {
     await AsyncStorage.setItem(NOTIFICATION_DEBUG_KEY, JSON.stringify(nextLogs));
   } catch {
     // Debug logging must never block notification capture.
-  }
-}
-
-export async function updateWidgetTelemetry(): Promise<number> {
-  try {
-    const txs = await transactionRepository.getAll();
-    const now = new Date();
-    const todaySpent = txs
-      .filter((t) => {
-        if (t.status !== "confirmed") return false;
-        const d = new Date(t.timestamp);
-        return (
-          d.getFullYear() === now.getFullYear() &&
-          d.getMonth() === now.getMonth() &&
-          d.getDate() === now.getDate()
-        );
-      })
-      .reduce(
-        (sum, t) => sum + Math.max(0, (Number(t.amount) || 0) - (Number(t.refundedAmount) || 0)),
-        0
-      );
-
-    if (Platform.OS === "android") {
-      await pushWidgetPayload();
-    }
-    return todaySpent;
-  } catch {
-    return 0;
   }
 }
 
@@ -85,9 +56,6 @@ export function buildProcessDeps(): ProcessNotificationDeps {
           console.log("[ProcessNotification]", msg);
         }
       },
-    },
-    widgets: {
-      updateTelemetry: updateWidgetTelemetry,
     },
     events: {
       emitTransactionAdded: (tx: Transaction) => {

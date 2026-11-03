@@ -1,9 +1,15 @@
 import { parseNotification, parseRefund } from "../notificationParser";
+import { isPackageAllowed } from "../sourceGating";
 import { TEST_FIXTURES } from "./fixtures";
 
 describe("Notification Parser (Phase 2)", () => {
   test("runs parser across synthetic fixtures battery (40+ cases)", () => {
     for (const fixture of TEST_FIXTURES) {
+      if (!isPackageAllowed(fixture.appName, true)) {
+        expect(fixture.expectedResult).toBe("reject");
+        continue;
+      }
+
       const parsed = parseNotification(fixture.text, fixture.appName);
 
       if (fixture.expectedResult === "reject") {

@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ITransactionRepository, Transaction } from "@/state/transactionRepository";
 import { parseNotification, parseRefund } from "@/utils/notificationParser";
 import { computeRawHash, checkDuplicateStatus } from "@/utils/deduplication";
@@ -23,15 +24,35 @@ export type ProcessNotificationDeps = {
   logger: {
     log: (msg: string) => void;
   };
-  widgets: {
-    updateTelemetry: () => Promise<number>;
-  };
   events: {
     emitTransactionAdded: (tx: Transaction) => void;
   };
   ownPackageName: string;
   isDebug: boolean;
 };
+
+export type Category = {
+  id: string;
+  name: string;
+  emoji?: string;
+  color?: string;
+  monthlyBudget?: number;
+};
+
+export async function loadCategoriesFromStorage(logger?: { log: (msg: string) => void }): Promise<Category[] | null> {
+  try {
+    const raw = await AsyncStorage.getItem("pico:v1");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed?.categories) && parsed.categories.length > 0) {
+      return parsed.categories as Category[];
+    }
+    return null;
+  } catch (e) {
+    logger?.log(`Failed to load categories from storage: ${String(e)}`);
+    return null;
+  }
+}
 
 export async function processNotification(
   deps: ProcessNotificationDeps,
@@ -45,7 +66,7 @@ export async function processNotification(
 
   const pkg = notification.packageName || notification.app || "";
 
-  // FIRST RULE: Ignore notification from MoneyOS's own package
+  // FIRST RULE: Ignore notification from Pico's own package
   if (isOwnAppPackage(pkg, deps.ownPackageName)) {
     deps.logger.log(`Ignored own package notification: ${pkg}`);
     return null;
@@ -53,7 +74,7 @@ export async function processNotification(
 
   // Source Gating
   if (!isPackageAllowed(pkg, deps.isDebug)) {
-    deps.logger.log(`Ignored unauthorized package: ${pkg}`);
+    deps.logger.log(`${pkg} - Package not monitored`);
     return null;
   }
 
@@ -142,7 +163,11 @@ export async function processNotification(
       }
 
       // 2. Parse Outgoing Expense
-      const parsed = parseNotification(searchText, appName);
+      const memoryMap = await deps.merchantMemory.getMap();
+      const memEntry = memoryMap[searchText.toLowerCase().trim()];
+      const isKnownMerchantFromText = Boolean(memEntry);
+
+      const parsed = parseNotification(searchText, appName, isKnownMerchantFromText);
       if (!parsed) {
         deps.logger.log("Could not parse payment text");
         return null;
@@ -158,22 +183,48 @@ export async function processNotification(
         return null;
       }
 
-      // 4. Category & Memory Lookup
-      const memoryMap = await deps.merchantMemory.getMap();
-      const categories = [
-        { id: "food", name: "Food", emoji: "restaurant", color: "#FF0000", monthlyBudget: 5000 },
-        { id: "uncategorized", name: "Uncategorized", emoji: "pricetag", color: "#808080", monthlyBudget: 0 },
+      // 4. Category Lookup from dynamic storage
+      let userCategories: Category[] | null = null;
+      try {
+        userCategories = await loadCategoriesFromStorage(deps.logger);
+      } catch (e) {
+        deps.logger.log(`Could not load categories from storage, falling back to uncategorized`);
+      }
+
+      if (!userCategories) {
+        deps.logger.log("Could not load categories from storage, falling back to uncategorized");
+      }
+
+      const activeCategories: Category[] = userCategories || [
+        { id: "uncategorized", name: "Uncategorized", emoji: "pricetag", color: "#808080", monthlyBudget: 0 }
       ];
-      const categoryId = resolveCategoryForMerchant(parsed.merchant, categories, memoryMap);
-      const memEntry = memoryMap[parsed.merchant.toLowerCase().trim()];
-      const isTrustedMerchant = Boolean(memEntry && memEntry.count >= 2);
+
+      let categoryId = resolveCategoryForMerchant(parsed.merchant, activeCategories, memoryMap);
+
+      // Verify the resolved id exists in the loaded list
+      if (!activeCategories.some((c) => c.id === categoryId)) {
+        deps.logger.log(`Resolved category ID '${categoryId}' not found in loaded categories list, falling back to uncategorized`);
+        const uncategorizedCat = activeCategories.find(
+          (c) => c.id === "uncategorized" || c.name.toLowerCase() === "other" || c.name.toLowerCase() === "uncategorized"
+        );
+        categoryId = uncategorizedCat ? uncategorizedCat.id : "uncategorized";
+      }
+
+      const merchantMemEntry = memoryMap[parsed.merchant.toLowerCase().trim()];
+      const isTrustedMerchant = Boolean(merchantMemEntry && merchantMemEntry.count >= 2);
+      const isKnownMerchant = isTrustedMerchant || Boolean(merchantMemEntry);
+
+      let finalConfidence = parsed.confidence;
+      if (parsed.matchedOnlyNewVerb && !isKnownMerchant) {
+        finalConfidence = Math.min(finalConfidence, 0.70);
+      }
 
       // 5. Review Routing
       const route = routeTransaction({
         amount: parsed.amount,
         merchant: parsed.merchant,
         categoryId,
-        confidence: parsed.confidence,
+        confidence: finalConfidence,
         amountAmbiguous: parsed.amountAmbiguous,
         isPossibleDuplicate: dupResult.isPossibleDuplicate,
         merchantConfidence: parsed.merchantConfidence,
@@ -194,7 +245,7 @@ export async function processNotification(
         reasons: route.reasons,
         deliveryKey,
         sourcePackage: pkg,
-        confidence: parsed.confidence,
+        confidence: finalConfidence,
         possibleDuplicateOf: dupResult.existingId,
         rawHash,
         parsedSource: appName,
@@ -207,7 +258,6 @@ export async function processNotification(
 
     if (resultTx && isNewCreated) {
       lastSavedTx = resultTx;
-      await deps.widgets.updateTelemetry();
       deps.events.emitTransactionAdded(resultTx);
 
       try {

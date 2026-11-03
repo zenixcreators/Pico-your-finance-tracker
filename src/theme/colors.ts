@@ -2,9 +2,13 @@ export const colors = {
   // Google Pay / Material 3 Light Tokens
   primary: "#1A73E8",          // Google Blue primary action
   primaryContainer: "#E8F0FE", // Tonal buttons, active chips, active nav indicator pill
-  navBackground: "#F3F6FC",    // Material 3 bottom navigation bar background surface
+  navBackground: "#E8F0FE",    // Material 3 light-blue navigation surface
+  navActiveSurface: "#1A73E8",  // Google blue selected capsule
+  navInactiveIcon: "#5F6368",   // Material gray inactive icons
+  navActiveContent: "#FFFFFF",
   bgBase: "#F8F9FA",           // Off-white background
   bgSurface: "#FFFFFF",        // Card surfaces
+  bgSurfaceSubtle: "#F7F9FC",   // Low-emphasis tonal card surface
   bgElevated: "#F1F3F4",       // Tonal surfaces / subtle hover
   bgMuted: "#E8EAED",          // Input background / track fill / disabled button fill
 

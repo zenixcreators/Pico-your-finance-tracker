@@ -6,23 +6,16 @@ import notifee, {
 } from "./notifeeSafe";
 import { Transaction, transactionRepository } from "@/state/transactionRepository";
 import { recordMerchantUsage } from "@/state/merchantMemory";
-import { pushWidgetPayload } from "@/widgets/pushWidgetPayload";
 import { APP_SCHEME } from "@/config/appIdentity";
 
 export const CHANNEL_PENDING = "pico_pending_v2";
 export const CHANNEL_SUMMARY = "payment_summary";
 export const CHANNEL_UNDO = "undo_notifications";
-export const GROUP_KEY_PENDING = "com.moneyos.pico.PENDING_GROUP";
+export const GROUP_KEY_PENDING = "com.pico.app.PENDING_GROUP";
 export const MAX_ACTIVE_PENDING_NOTIFICATIONS = 40;
 
 export async function initNotificationChannels(): Promise<void> {
   if (__DEV__) console.log("[Notifier] channels start");
-
-  try {
-    await notifee.deleteChannel("pending_payments");
-  } catch {
-    // ignore if old channel does not exist
-  }
 
   try {
     await notifee.createChannel({
@@ -86,14 +79,14 @@ export async function postPendingPaymentNotification(tx: Transaction): Promise<v
   try {
     await notifee.displayNotification({
       id: notifId,
-      title: `Detected ${formattedAmount}`,
-      body: `${merchantClean} · tap to confirm`,
+      title: "Payment detected",
+      body: `${formattedAmount} at ${merchantClean}`,
       android: {
         channelId: CHANNEL_PENDING,
         groupId: GROUP_KEY_PENDING,
         ongoing: true,
         autoCancel: false,
-        color: "#1A73E8",
+        color: "#0B57D0",
         pressAction: {
           id: "default",
           launchActivity: "default",
@@ -112,7 +105,7 @@ export async function postPendingPaymentNotification(tx: Transaction): Promise<v
             },
           },
           {
-            title: "Discard",
+            title: "Dismiss",
             pressAction: { id: "discard" },
           },
         ],
@@ -208,7 +201,6 @@ export async function handleNotificationAction(actionId: string, transactionId?:
       }
       await notifee.cancelNotification(`pending_${transactionId}`);
       await updateSummaryNotification();
-      await pushWidgetPayload().catch(() => undefined);
     }
   } else if (actionId === "discard" && transactionId) {
     const txs = await transactionRepository.getAll();
@@ -217,7 +209,6 @@ export async function handleNotificationAction(actionId: string, transactionId?:
       await transactionRepository.mutateStatus(transactionId, "discarded", "notification");
       await notifee.cancelNotification(`pending_${transactionId}`);
       await updateSummaryNotification();
-      await pushWidgetPayload().catch(() => undefined);
 
       await notifee.displayNotification({
         id: `undo_${transactionId}`,
@@ -244,7 +235,6 @@ export async function handleNotificationAction(actionId: string, transactionId?:
     if (tx) {
       await postPendingPaymentNotification(tx);
     }
-    await pushWidgetPayload().catch(() => undefined);
   } else if (actionId === "confirm_all") {
     const txs = await transactionRepository.getAll();
     const pending = txs.filter((t) => t.status === "pending");
@@ -263,7 +253,6 @@ export async function handleNotificationAction(actionId: string, transactionId?:
     }
 
     await updateSummaryNotification();
-    await pushWidgetPayload().catch(() => undefined);
   }
 }
 

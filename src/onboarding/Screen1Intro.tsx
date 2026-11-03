@@ -29,7 +29,7 @@ const PAYMENTS = [
 ];
 
 export function Screen1Intro({ onNext, replayTrigger = 0 }: Screen1IntroProps) {
-  const appName = Constants.expoConfig?.name || "MoneyOS";
+  const appName = Constants.expoConfig?.name || "Pico";
   const reduceMotion = useReducedMotion();
 
   // Shared Values for Animations

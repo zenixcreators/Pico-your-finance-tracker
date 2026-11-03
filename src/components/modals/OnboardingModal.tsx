@@ -1,5 +1,5 @@
 import React from "react";
-import { Modal } from "react-native";
+import { View } from "react-native";
 import * as Haptics from "expo-haptics";
 
 import { useMoneyStore } from "@/state/MoneyStore";
@@ -27,13 +27,8 @@ export function OnboardingModal() {
   };
 
   return (
-    <Modal
-      visible={!settings.hasOnboarded}
-      animationType="none"
-      transparent={false}
-      statusBarTranslucent
-    >
+    <View style={{ flex: 1 }}>
       <OnboardingShell onFinishOnboarding={handleFinishOnboarding} />
-    </Modal>
+    </View>
   );
 }
