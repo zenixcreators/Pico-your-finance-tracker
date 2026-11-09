@@ -1,0 +1,15 @@
+<resources>
+  <color name="splashscreen_background">#202124</color>
+
+  <!-- Today Widget Night Theme Colors (Material 3 Surface Container High) -->
+  <color name="today_widget_card_bg">#2B2930</color>
+  <color name="today_widget_primary_text">#F4EFF4</color>
+  <color name="today_widget_secondary_text">#C7C5D0</color>
+  <color name="today_widget_ring_track">#4A4458</color>
+  <color name="today_widget_chip_bg">#4A4458</color>
+  <color name="today_widget_chip_text">#E8DEF8</color>
+  <color name="today_widget_ring_green">#D0BCFF</color>
+  <color name="today_widget_ring_amber">#EFB8C8</color>
+  <color name="today_widget_ring_red">#F2B8B5</color>
+  <color name="today_widget_cat_backdrop">@android:color/transparent</color>
+</resources>

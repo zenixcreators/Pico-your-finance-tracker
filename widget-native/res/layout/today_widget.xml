@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/today_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/today_widget_bg"
+    android:orientation="vertical"
+    android:paddingLeft="16dp"
+    android:paddingTop="10dp"
+    android:paddingRight="16dp"
+    android:paddingBottom="2dp"
+    android:gravity="center_horizontal|center_vertical">
+
+    <!-- Header Row -->
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <TextView
+            android:id="@+id/today_header_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentLeft="true"
+            android:layout_centerVertical="true"
+            android:text="Today"
+            android:textColor="@color/today_widget_primary_text"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/today_chip_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentRight="true"
+            android:layout_centerVertical="true"
+            android:background="@drawable/today_chip_bg"
+            android:paddingLeft="9dp"
+            android:paddingTop="2dp"
+            android:paddingRight="9dp"
+            android:paddingBottom="2dp"
+            android:text="0% used"
+            android:textColor="@color/today_widget_chip_text"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </RelativeLayout>
+
+    <!-- Ring + Cat Block -->
+    <FrameLayout
+        android:id="@+id/today_ring_container"
+        android:layout_width="112dp"
+        android:layout_height="112dp"
+        android:layout_marginTop="10dp"
+        android:layout_gravity="center_horizontal">
+
+        <ImageView
+            android:id="@+id/today_ring_image"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitCenter" />
+
+        <!-- Circular Cat Backdrop (82% of ring inner diameter) -->
+        <ImageView
+            android:id="@+id/today_cat_backdrop"
+            android:layout_width="94dp"
+            android:layout_height="94dp"
+            android:layout_gravity="center"
+            android:src="@drawable/today_cat_backdrop_shape" />
+
+        <!-- Happy Flipper -->
+        <ViewFlipper
+            android:id="@+id/cat_flipper_happy"
+            android:layout_width="82dp"
+            android:layout_height="82dp"
+            android:layout_gravity="center"
+            android:autoStart="true"
+            android:flipInterval="500">
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_happy_frame_0" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_happy_frame_1" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_happy_frame_2" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_happy_frame_3" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_happy_frame_4" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_happy_frame_5" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_happy_frame_6" />
+        </ViewFlipper>
+
+        <!-- Unsure Flipper -->
+        <ViewFlipper
+            android:id="@+id/cat_flipper_unsure"
+            android:layout_width="86dp"
+            android:layout_height="86dp"
+            android:layout_gravity="center"
+            android:autoStart="true"
+            android:flipInterval="500"
+            android:visibility="gone">
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_unsure_frame_0" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_unsure_frame_1" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_unsure_frame_2" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_unsure_frame_3" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_unsure_frame_4" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_unsure_frame_5" />
+        </ViewFlipper>
+
+        <!-- Over Flipper -->
+        <ViewFlipper
+            android:id="@+id/cat_flipper_over"
+            android:layout_width="86dp"
+            android:layout_height="86dp"
+            android:layout_gravity="center"
+            android:autoStart="true"
+            android:flipInterval="500"
+            android:visibility="gone">
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_over_frame_0" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_over_frame_1" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_over_frame_2" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_over_frame_3" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_over_frame_4" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_over_frame_5" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_over_frame_6" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_over_frame_7" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_over_frame_8" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/cat_over_frame_9" />
+        </ViewFlipper>
+
+        <!-- Private Image -->
+        <ImageView
+            android:id="@+id/cat_image_private"
+            android:layout_width="86dp"
+            android:layout_height="86dp"
+            android:layout_gravity="center"
+            android:src="@drawable/cat_private"
+            android:visibility="gone" />
+
+        <!-- No Limit Image -->
+        <ImageView
+            android:id="@+id/cat_image_nolimit"
+            android:layout_width="86dp"
+            android:layout_height="86dp"
+            android:layout_gravity="center"
+            android:src="@drawable/cat_nolimit"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- Amount Text -->
+    <TextView
+        android:id="@+id/today_amount_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:layout_gravity="center_horizontal"
+        android:gravity="center"
+        android:text="₹0"
+        android:textColor="@color/today_widget_primary_text"
+        android:textSize="20sp"
+        android:textStyle="bold" />
+
+    <!-- Message Section -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="0dp"
+        android:layout_gravity="center_horizontal">
+
+        <ViewFlipper
+            android:id="@+id/today_message_flipper"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:gravity="center"
+            android:autoStart="true"
+            android:flipInterval="3200"
+            android:inAnimation="@android:anim/fade_in"
+            android:outAnimation="@android:anim/fade_out">
+
+            <TextView
+                android:id="@+id/msg_line_1"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="@color/today_widget_secondary_text"
+                android:textSize="12sp"
+                android:gravity="center"
+                android:background="@drawable/today_message_bg"
+                android:paddingLeft="12dp"
+                android:paddingTop="4dp"
+                android:paddingRight="12dp"
+                android:paddingBottom="4dp" />
+
+            <TextView
+                android:id="@+id/msg_line_2"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="@color/today_widget_secondary_text"
+                android:textSize="12sp"
+                android:gravity="center"
+                android:background="@drawable/today_message_bg"
+                android:paddingLeft="12dp"
+                android:paddingTop="4dp"
+                android:paddingRight="12dp"
+                android:paddingBottom="4dp" />
+
+            <TextView
+                android:id="@+id/msg_line_3"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Tap to view today"
+                android:textColor="@color/today_widget_secondary_text"
+                android:textSize="12sp"
+                android:gravity="center"
+                android:background="@drawable/today_message_bg"
+                android:paddingLeft="10dp"
+                android:paddingTop="3dp"
+                android:paddingRight="10dp"
+                android:paddingBottom="3dp" />
+        </ViewFlipper>
+
+        <TextView
+            android:id="@+id/today_message_static_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:textColor="@color/today_widget_secondary_text"
+            android:textSize="12sp"
+            android:gravity="center"
+            android:background="@drawable/today_message_bg"
+            android:paddingLeft="10dp"
+            android:paddingTop="3dp"
+            android:paddingRight="10dp"
+            android:paddingBottom="3dp"
+            android:visibility="gone" />
+    </FrameLayout>
+</LinearLayout>

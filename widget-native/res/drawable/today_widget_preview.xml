@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="196dp"
+    android:height="212dp"
+    android:viewportWidth="196"
+    android:viewportHeight="212">
+
+    <!-- Card Background -->
+    <path
+        android:fillColor="@color/today_widget_card_bg"
+        android:pathData="M28,0 H168 A28,28 0 0 1 196,28 V184 A28,28 0 0 1 168,212 H28 A28,28 0 0 1 0,184 V28 A28,28 0 0 1 28,0 Z" />
+
+    <!-- Pill Chip Background -->
+    <path
+        android:fillColor="@color/today_widget_chip_bg"
+        android:pathData="M140,14 H176 A8,8 0 0 1 184,22 V22 A8,8 0 0 1 176,30 H140 A8,8 0 0 1 132,22 V22 A8,8 0 0 1 140,14 Z" />
+
+    <!-- Ring Track -->
+    <path
+        android:strokeColor="@color/today_widget_ring_track"
+        android:strokeWidth="8.4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M 98,42 A 51.8,51.8 0 1 1 97.9,42" />
+
+    <!-- Ring 32% Arc (Green / Primary) -->
+    <path
+        android:strokeColor="@color/today_widget_ring_green"
+        android:strokeWidth="8.4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M 98,42.2 A 51.8,51.8 0 0 1 145,135" />
+
+    <!-- Happy Cat in Center -->
+    <group
+        android:translateX="48"
+        android:translateY="44">
+        <group
+            android:translateX="-22.0"
+            android:translateY="-23.5"
+            android:scaleX="0.30"
+            android:scaleY="0.30">
+            <!-- Rim Crescent -->
+            <group android:translateX="13" android:translateY="17">
+                <path android:pathData="M118 290C112 230 128 168 146 118C176 128 206 146 222 160C234 158 246 158 258 160C274 146 304 128 334 118C352 168 368 230 362 290C358 340 320 372 240 372C160 372 122 340 118 290Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient
+                            android:type="linear"
+                            android:startX="118"
+                            android:startY="118"
+                            android:endX="362"
+                            android:endY="372">
+                            <item android:offset="0.0" android:color="#FFFF8AD8" />
+                            <item android:offset="1.0" android:color="#FF5FE3FF" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+            </group>
+
+            <!-- Body -->
+            <path
+                android:fillColor="#17131F"
+                android:pathData="M118 290C112 230 128 168 146 118C176 128 206 146 222 160C234 158 246 158 258 160C274 146 304 128 334 118C352 168 368 230 362 290C358 340 320 372 240 372C160 372 122 340 118 290Z" />
+
+            <!-- Eyes -->
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M 185,252 a 15,15 0 1,0 30,0 a 15,15 0 1,0 -30,0 M 265,252 a 15,15 0 1,0 30,0 a 15,15 0 1,0 -30,0" />
+
+            <!-- Mouth -->
+            <path
+                android:strokeColor="#FFFFFF"
+                android:strokeWidth="5"
+                android:strokeLineCap="round"
+                android:pathData="M222 292 Q240 308 258 292" />
+
+            <!-- Star (1.5x larger) -->
+            <path
+                android:fillColor="#E0A800"
+                android:pathData="M360 100 L367.5 122.5 L390 130 L367.5 137.5 L360 160 L352.5 137.5 L330 130 L352.5 122.5 Z" />
+        </group>
+    </group>
+</vector>

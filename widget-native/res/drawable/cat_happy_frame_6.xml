@@ -1,0 +1,63 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="100dp"
+    android:height="100dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <group
+        android:translateX="-22.0"
+        android:translateY="-23.5"
+        android:scaleX="0.30"
+        android:scaleY="0.30">
+        <!-- Rim Crescent -->
+        <group
+            android:translateX="13"
+            android:translateY="17">
+            <path
+                android:pathData="M118 290C112 230 128 168 146 118C176 128 206 146 222 160C234 158 246 158 258 160C274 146 304 128 334 118C352 168 368 230 362 290C358 340 320 372 240 372C160 372 122 340 118 290Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:type="linear"
+                        android:startX="118"
+                        android:startY="118"
+                        android:endX="362"
+                        android:endY="372">
+                        <item android:offset="0.0" android:color="#FFFF8AD8" />
+                        <item android:offset="1.0" android:color="#FF5FE3FF" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+        </group>
+
+        <!-- Body & Face Group -->
+        <group
+            android:pivotX="240"
+            android:pivotY="372"
+            android:rotation="0"
+            android:translateX="0"
+            android:translateY="0">
+            <!-- Body -->
+            <path
+                android:fillColor="#17131F"
+                android:pathData="M118 290C112 230 128 168 146 118C176 128 206 146 222 160C234 158 246 158 258 160C274 146 304 128 334 118C352 168 368 230 362 290C358 340 320 372 240 372C160 372 122 340 118 290Z" />
+
+            <!-- Face features -->
+            
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M 184,252 a 16,1.5 0 1,0 32,0 a 16,1.5 0 1,0 -32,0 M 264,252 a 16,1.5 0 1,0 32,0 a 16,1.5 0 1,0 -32,0" />
+            
+            
+        <path
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="9"
+            android:strokeLineCap="round"
+            android:pathData="M220 292 Q240 310 260 292" />
+            
+        <path
+            android:fillColor="#E0A800"
+            android:pathData="M360 95 L368.5 120 L392 128 L368.5 136 L360 161 L351.5 136 L328 128 L351.5 120 Z" />
+            
+        </group>
+    </group>
+</vector>

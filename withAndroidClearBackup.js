@@ -10,6 +10,9 @@ module.exports = function withAndroidClearBackup(config) {
 
     if (androidManifest.application && androidManifest.application.length > 0) {
       const app = androidManifest.application[0];
+      app.$["android:allowBackup"] = "false";
+      delete app.$["android:fullBackupContent"];
+      delete app.$["android:dataExtractionRules"];
       app.$["tools:replace"] = "android:allowBackup";
     }
 

@@ -6,7 +6,8 @@ import { transactionRepository, Transaction, TransactionStatus } from "@/state/t
 import { removeCategoryFromMemory } from "@/state/merchantMemory";
 import { migratePlaintextPinFromStorage } from "@/utils/security";
 import { categoryColors, colors } from "@/theme/colors";
-import { Alert, AppState, DeviceEventEmitter, Linking, NativeModules, PermissionsAndroid, Platform } from "react-native";
+import { clearTodayWidgetData, pushTodayWidgetUpdate } from "@/services/todayWidgetSync";
+import { Alert, AppState, DeviceEventEmitter, Linking, NativeModules, Platform } from "react-native";
 import * as Haptics from "expo-haptics";
 
 const STORAGE_KEY = "pico:v1";
@@ -292,6 +293,13 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
       sub.remove();
     };
   }, []);
+
+  // Sync Today Widget whenever transactions, settings, or lock status changes
+  useEffect(() => {
+    if (!loading) {
+      pushTodayWidgetUpdate(transactions, settings, locked);
+    }
+  }, [transactions, settings, locked, loading]);
 
   // Prompt permission ONLY ONCE using persistent storage key
   useEffect(() => {
@@ -646,15 +654,6 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
         Linking.sendIntent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS");
       }
 
-      try {
-        await PermissionsAndroid.requestMultiple([
-          PermissionsAndroid.PERMISSIONS.RECEIVE_SMS,
-          PermissionsAndroid.PERMISSIONS.READ_SMS,
-        ]);
-      } catch {
-        // SMS permission prompt optional
-      }
-
       const status = await checkNotificationPermission();
       return status === "authorized";
     } catch (err) {
@@ -939,6 +938,7 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
   };
 
   const clearAllData = () => {
+    clearTodayWidgetData();
     const nextCategories = defaultCategories.map((category) => ({ ...category }));
     setCategories(nextCategories);
     setSettings(defaultSettings);

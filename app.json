@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "scheme": "pico",
     "userInterfaceStyle": "light",
-    "icon": "./assets/pico-character-icon-v2.png",
+    "icon": "./assets/pico-icon.png",
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -17,7 +17,7 @@
     "android": {
       "package": "com.pico.app",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/pico-character-icon-v2.png",
+        "foregroundImage": "./assets/pico-icon.png",
         "backgroundColor": "#FFFFFF"
       },
       "permissions": [
@@ -47,6 +47,7 @@
       "./withAndroidClearBackup.js",
       "./withNativeLogging.js",
       "./plugins/withNotifeeRepo.js",
+      "./plugins/withTodayWidget.js",
       "expo-secure-store"
     ],
     "extra": {

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Today Widget Dynamic Light Colors (Android 12+ / API 31+) -->
+  <color name="today_widget_card_bg">@android:color/system_neutral1_50</color>
+  <color name="today_widget_primary_text">@android:color/system_neutral1_900</color>
+  <color name="today_widget_secondary_text">@android:color/system_neutral2_700</color>
+  <color name="today_widget_ring_track">@android:color/system_accent2_100</color>
+  <color name="today_widget_chip_bg">@android:color/system_accent2_100</color>
+  <color name="today_widget_chip_text">@android:color/system_accent2_900</color>
+  <color name="today_widget_ring_green">@android:color/system_accent1_600</color>
+  <color name="today_widget_ring_amber">@android:color/system_accent3_600</color>
+  <color name="today_widget_ring_red">#B3261E</color>
+  <color name="today_widget_cat_backdrop">@android:color/system_neutral1_50</color>
+</resources>
