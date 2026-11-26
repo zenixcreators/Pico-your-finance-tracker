@@ -154,6 +154,51 @@ describe("Step 1 & Step 5: Audit Cases & Case Matrix Test Suite", () => {
       expect(result).toBeNull();
     });
 
+    test("User String 1: 'Payment of Rs 1,000 has been successfully received from Rahul via UPI on 12-Nov-2026.' -> processNotification returns null (REJECTED)", async () => {
+      const deps = makeMockDeps();
+      const payload = {
+        app: "PhonePe",
+        packageName: "com.phonepe.app",
+        title: "Payment Received",
+        text: "Payment of Rs 1,000 has been successfully received from Rahul via UPI on 12-Nov-2026.",
+        postTime: 1700000000000,
+        key: "u-str1",
+      };
+      const result = await processNotification(deps, payload);
+      expect(result).toBeNull();
+    });
+
+    test("User String 2: 'Payment of Rs 250 for your order is successful.' -> processNotification returns PENDING", async () => {
+      const deps = makeMockDeps();
+      const payload = {
+        app: "PhonePe",
+        packageName: "com.phonepe.app",
+        title: "Payment Alert",
+        text: "Payment of Rs 250 for your order is successful.",
+        postTime: 1700000000000,
+        key: "u-str2",
+      };
+      const result = await processNotification(deps, payload);
+      expect(result).not.toBeNull();
+      expect(result?.status).toBe("pending");
+    });
+
+    test("User String 3: 'Txn of Rs 500 at Unknown Shop.' -> processNotification returns PENDING", async () => {
+      const deps = makeMockDeps();
+      const payload = {
+        app: "SBI Banking",
+        packageName: "com.sbi.upi",
+        title: "Bank Alert",
+        text: "Txn of Rs 500 at Unknown Shop.",
+        postTime: 1700000000000,
+        key: "u-str3",
+      };
+      const result = await processNotification(deps, payload);
+      expect(result).not.toBeNull();
+      expect(result?.status).toBe("pending");
+      expect(result?.reasons).toContain("UNKNOWN_DIRECTION");
+    });
+
     test("Pipeline Cashback: 'Rs 50 cashback for your purchase at Amazon' -> processNotification returns null", async () => {
       const deps = makeMockDeps();
       const payload = {
