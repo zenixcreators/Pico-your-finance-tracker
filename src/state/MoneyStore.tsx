@@ -2,6 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { getAutoCategoryId, getNotificationSourceType, isDuplicateParsedTransaction, parseNotification } from "@/utils/notificationParser";
+import { processNotification } from "@/utils/processNotification";
+import { buildSharedProcessDeps } from "@/services/processNotificationDeps";
 import { transactionRepository, Transaction, TransactionStatus } from "@/state/transactionRepository";
 import { removeCategoryFromMemory } from "@/state/merchantMemory";
 import { migratePlaintextPinFromStorage } from "@/utils/security";
@@ -779,10 +781,13 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
   };
 
   const simulateNotification = (text: string) => {
-    const parsed = parseNotification(text, "Simulated");
-    if (parsed) {
-      addTransactionFromNotification(parsed);
-    }
+    const deps = buildSharedProcessDeps("SimulatedProcess");
+    processNotification(deps, {
+      app: "Simulated",
+      packageName: "com.pico.simulated",
+      text,
+      postTime: Date.now(),
+    }).catch((e) => console.warn("Simulated notification error:", e));
   };
 
   const updateTransaction = (id: string, input: UpdateTransactionInput) => {

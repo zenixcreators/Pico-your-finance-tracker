@@ -229,6 +229,7 @@ export async function processNotification(
         isPossibleDuplicate: dupResult.isPossibleDuplicate,
         merchantConfidence: parsed.merchantConfidence,
         isTrustedMerchant,
+        directionUnknown: parsed.directionUnknown,
       });
 
       const finalMerchant = dupResult.mergedMerchant || parsed.merchant;

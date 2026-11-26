@@ -9,6 +9,7 @@ export type RoutingInput = {
   isPossibleDuplicate?: boolean;
   merchantConfidence?: "high" | "medium" | "low";
   isTrustedMerchant?: boolean;
+  directionUnknown?: boolean;
 };
 
 export type RoutingResult = {
@@ -18,6 +19,10 @@ export type RoutingResult = {
 
 export function routeTransaction(input: RoutingInput): RoutingResult {
   const reasons: string[] = [];
+
+  if (input.directionUnknown) {
+    reasons.push("UNKNOWN_DIRECTION");
+  }
 
   if (input.confidence < CONFIDENCE_THRESHOLD) {
     reasons.push("CONFIDENCE_TOO_LOW");

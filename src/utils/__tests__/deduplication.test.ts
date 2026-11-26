@@ -94,6 +94,23 @@ describe("Phase 3A: Deduplication Rules", () => {
     expect(res.mergedMerchant).toBe("Starbucks Coffee");
   });
 
+  test("two same-merchant same-amount debits with different UTRs route as possibleDuplicate instead of being dropped or merged", () => {
+    const candidateDifferentUtr: ParsedTransaction & { rawHash?: string } = {
+      amount: 500,
+      merchant: "Starbucks Coffee",
+      paymentApp: "com.phonepe.app",
+      sourceType: "payment_app",
+      merchantConfidence: "high",
+      confidence: 0.9,
+      rawHash: "hash_different_utr_67890",
+    };
+
+    const res = checkDuplicateStatus([existingConfirmed], candidateDifferentUtr, now);
+    expect(res.isDuplicate).toBe(false);
+    expect(res.isPossibleDuplicate).toBe(true);
+    expect(res.existingId).toBe("tx-1");
+  });
+
   test("both generic merchants with same amount and window route as possibleDuplicate", () => {
     const existingGeneric: Transaction = {
       ...existingConfirmed,

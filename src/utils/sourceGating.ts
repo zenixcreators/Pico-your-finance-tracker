@@ -13,8 +13,8 @@ export function isPackageAllowed(
     return false;
   }
 
-  // Shell test notifications in debug build
-  if (norm === "com.android.shell" && isDebug) {
+  // Shell test notifications & simulated notifications in debug build
+  if ((norm === "com.android.shell" || norm === "simulated" || norm === "com.pico.simulated") && isDebug) {
     return true;
   }
 

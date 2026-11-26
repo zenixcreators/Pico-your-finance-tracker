@@ -85,11 +85,11 @@ export function checkDuplicateStatus(
       candidateMerchantNorm.includes(existingMerchantNorm);
 
     if (isCompatible) {
+      // Different rawHash / UTR for same specific merchant -> Flag as POSSIBLE_DUPLICATE for review (do NOT drop or merge)
       return {
-        isDuplicate: true,
-        isPossibleDuplicate: false,
+        isDuplicate: false,
+        isPossibleDuplicate: true,
         existingId: existing.id,
-        mergedMerchant: existing.merchant,
       };
     }
 
