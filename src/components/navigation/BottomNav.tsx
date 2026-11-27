@@ -15,8 +15,8 @@ type TabRouteName = "Home" | "Analysis" | "Explore" | "Profile";
 const TAB_META: Record<TabRouteName, { label: string; icon: keyof typeof Ionicons.glyphMap }> = {
   Home: { label: "Home", icon: "home" },
   Analysis: { label: "Insights", icon: "pie-chart" },
-  Explore: { label: "Explore", icon: "grid" },
-  Profile: { label: "Profile", icon: "person" }
+  Explore: { label: "Categories", icon: "grid" },
+  Profile: { label: "Settings", icon: "person" },
 };
 
 type BottomNavProps = BottomTabBarProps & {
