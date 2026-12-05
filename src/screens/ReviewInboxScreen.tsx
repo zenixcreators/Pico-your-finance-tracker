@@ -13,6 +13,7 @@ import { AmountText } from "@/components/ui/AmountText";
 import { EditExpenseSheet } from "@/components/edit-expense/EditExpenseSheet";
 import { recordMerchantUsage } from "@/state/merchantMemory";
 import { formatReasonLabel } from "@/utils/reviewRouting";
+import { formatAppLabel } from "@/config/allowedPackages";
 
 export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
   const insets = useSafeAreaInsets();
@@ -88,6 +89,7 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
       ? date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
       : "";
 
+    const appLabel = formatAppLabel(item.paymentApp);
     const isDiscarded = normalizeStatus(item.status) === "discarded";
 
     return (
@@ -99,7 +101,7 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
             </View>
             <View style={styles.merchantTextGroup}>
               <Text style={styles.merchantName} numberOfLines={1}>{item.merchant}</Text>
-              <Text style={styles.metaSub}>{`${category.name} • ${item.paymentApp || "App"} • ${dateStr}`}</Text>
+              <Text style={styles.metaSub} numberOfLines={1}>{`${category.name} • ${appLabel} • ${dateStr}`}</Text>
             </View>
           </View>
           <AmountText amount={-item.amount} size="medium" />
@@ -107,7 +109,7 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
 
         {item.reasons && item.reasons.length > 0 ? (
           <View style={styles.reasonBadge}>
-            <Ionicons name="information-circle-outline" size={14} color={colors.warning} />
+            <Ionicons name="information-circle" size={14} color={colors.warning} />
             <Text style={styles.reasonText}>{item.reasons.map(formatReasonLabel).join(" · ")}</Text>
           </View>
         ) : null}
@@ -357,15 +359,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: colors.primaryContainer,
+    backgroundColor: withOpacity(colors.warning, 0.12),
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: radius.xs,
+    borderRadius: radius.md,
   },
   reasonText: {
-    fontFamily: fontFamily.body,
+    fontFamily: fontFamily.bodyMedium,
     fontSize: 12,
-    color: colors.textSecondary,
+    color: colors.textWarning,
+    flex: 1,
+  },
     flex: 1,
   },
   refundBadge: {

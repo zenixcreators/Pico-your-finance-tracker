@@ -95,3 +95,35 @@ export const DENIED_PACKAGES_SET = new Set(
   DENIED_PACKAGES_CONFIG.map((entry) => entry.packageName.toLowerCase())
 );
 
+export function formatAppLabel(paymentApp: string): string {
+  if (!paymentApp) return "SMS / Bank Alert";
+  const lower = paymentApp.toLowerCase().trim();
+
+  const match = ALLOWED_PACKAGES_CONFIG.find(
+    (entry) => entry.packageName.toLowerCase() === lower
+  );
+  if (match) return match.label;
+
+  const deniedMatch = DENIED_PACKAGES_CONFIG.find(
+    (entry) => entry.packageName.toLowerCase() === lower
+  );
+  if (deniedMatch) return deniedMatch.label;
+
+  if (lower.includes("messaging") || lower.includes("mms") || lower.includes("sms")) return "SMS Messages";
+  if (lower.includes("phonepe") || lower.includes("paisa") || lower.includes("gpay")) return "PhonePe / GPay";
+  if (lower.includes("paytm")) return "Paytm";
+  if (lower.includes("kotak")) return "Kotak Mobile";
+  if (lower.includes("hdfc")) return "HDFC Bank";
+  if (lower.includes("sbi")) return "SBI";
+  if (lower.includes("icici")) return "ICICI Bank";
+  if (lower.includes("axis")) return "Axis Bank";
+
+  if (lower.startsWith("com.") || lower.startsWith("net.") || lower.startsWith("in.")) {
+    const parts = lower.split(".");
+    const mainPart = parts[parts.length - 1] || parts[parts.length - 2] || "App";
+    return mainPart.charAt(0).toUpperCase() + mainPart.slice(1);
+  }
+
+  return paymentApp;
+}
+
