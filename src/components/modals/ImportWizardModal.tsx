@@ -26,6 +26,7 @@ import {
   ColumnMapping,
   UnifiedImportCandidate
 } from "@/utils/importerUtils";
+import { formatReasonLabel } from "@/utils/reviewRouting";
 import { recognizeImageText } from "@/utils/ocr";
 
 import * as DocumentPicker from "expo-document-picker";
@@ -53,7 +54,7 @@ function candidateToTransaction(candidate: UnifiedImportCandidate): Partial<Tran
     timestamp: candidate.timestamp,
     categoryId: candidate.categoryId,
     paymentApp: candidate.paymentApp,
-    reason: candidate.reasons.length > 0 ? candidate.reasons.join(" · ") : "Imported transaction",
+    reason: candidate.reasons.length > 0 ? candidate.reasons.map(formatReasonLabel).join(" · ") : "Imported transaction",
     source: candidate.sourceType,
     status: candidate.status === "needs_review" ? "pending" : candidate.status,
     reasons: candidate.reasons,

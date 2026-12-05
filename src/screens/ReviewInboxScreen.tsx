@@ -12,6 +12,7 @@ import { NothingBackground } from "@/components/ui/NothingBackground";
 import { AmountText } from "@/components/ui/AmountText";
 import { EditExpenseSheet } from "@/components/edit-expense/EditExpenseSheet";
 import { recordMerchantUsage } from "@/state/merchantMemory";
+import { formatReasonLabel } from "@/utils/reviewRouting";
 
 export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
   const insets = useSafeAreaInsets();
@@ -107,7 +108,7 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
         {item.reasons && item.reasons.length > 0 ? (
           <View style={styles.reasonBadge}>
             <Ionicons name="information-circle-outline" size={14} color={colors.warning} />
-            <Text style={styles.reasonText}>{item.reasons.join(" · ")}</Text>
+            <Text style={styles.reasonText}>{item.reasons.map(formatReasonLabel).join(" · ")}</Text>
           </View>
         ) : null}
 

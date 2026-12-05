@@ -41,3 +41,26 @@ export function routeTransaction(input: RoutingInput): RoutingResult {
     reasons,
   };
 }
+
+export function formatReasonLabel(reason: string): string {
+  switch (reason) {
+    case "CONFIDENCE_TOO_LOW":
+      return "Needs your confirmation";
+    case "UNKNOWN_DIRECTION":
+      return "Verify payment direction";
+    case "AMOUNT_AMBIGUOUS":
+      return "Multiple amounts detected";
+    case "POSSIBLE_DUPLICATE":
+      return "Possible duplicate";
+    case "GENERIC_MERCHANT":
+      return "Merchant unverified";
+    case "DATE_MISSING":
+      return "Date unverified";
+    case "MISSING_EXACT_DAY":
+      return "Exact day unverified";
+    case "AMBIGUOUS_REFUND_MATCH":
+      return "Refund match unverified";
+    default:
+      return reason.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+}
