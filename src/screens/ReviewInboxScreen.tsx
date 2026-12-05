@@ -11,6 +11,7 @@ import { fontFamily } from "@/theme/typography";
 import { NothingBackground } from "@/components/ui/NothingBackground";
 import { AmountText } from "@/components/ui/AmountText";
 import { EditExpenseSheet } from "@/components/edit-expense/EditExpenseSheet";
+import { ConfirmModal } from "@/components/modals/ConfirmModal";
 import { recordMerchantUsage } from "@/state/merchantMemory";
 import { formatReasonLabel } from "@/utils/reviewRouting";
 import { formatAppLabel } from "@/config/allowedPackages";
@@ -26,6 +27,7 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
 
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [showDiscarded, setShowDiscarded] = useState(false);
+  const [showConfirmClearModal, setShowConfirmClearModal] = useState(false);
 
   const pendingItems = useMemo(() => {
     return transactions.filter(
@@ -83,21 +85,7 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
 
   const handleClearAllDiscarded = () => {
     if (discardedItems.length === 0) return;
-    Alert.alert(
-      "Delete all discarded items?",
-      `This will permanently delete ${discardedItems.length} discarded item${discardedItems.length === 1 ? "" : "s"} from storage.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete all",
-          style: "destructive",
-          onPress: async () => {
-            await deleteDiscardedTransactions();
-            setShowDiscarded(false);
-          },
-        },
-      ]
-    );
+    setShowConfirmClearModal(true);
   };
 
   const topPadding = Math.max(insets.top, 24) + 12;
@@ -261,6 +249,19 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
           visible={!!editingTransaction}
           transaction={editingTransaction}
           onClose={() => setEditingTransaction(null)}
+        />
+
+        <ConfirmModal
+          visible={showConfirmClearModal}
+          title="Delete all discarded items?"
+          message={`This will permanently delete ${discardedItems.length} discarded item${discardedItems.length === 1 ? "" : "s"} from storage.`}
+          confirmText="Delete all"
+          destructive
+          onConfirm={async () => {
+            await deleteDiscardedTransactions();
+            setShowDiscarded(false);
+          }}
+          onClose={() => setShowConfirmClearModal(false)}
         />
       </View>
     </SafeAreaView>
