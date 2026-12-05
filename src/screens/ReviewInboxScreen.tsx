@@ -83,9 +83,10 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
     }
   };
 
-  const handleClearAllDiscarded = () => {
+  const handleClearAllDiscarded = async () => {
     if (discardedItems.length === 0) return;
-    setShowConfirmClearModal(true);
+    await deleteDiscardedTransactions();
+    setShowDiscarded(false);
   };
 
   const topPadding = Math.max(insets.top, 24) + 12;
@@ -223,7 +224,9 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
                 {showDiscarded && (
                   <Pressable
                     onPress={handleClearAllDiscarded}
-                    style={({ pressed }) => [styles.clearDiscardedBtn, pressed && { opacity: 0.8 }]}
+                    hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                    android_ripple={{ color: colors.rippleRed }}
+                    style={({ pressed }) => [styles.clearDiscardedBtn, pressed && { opacity: 0.7 }]}
                   >
                     <Ionicons name="trash-outline" size={14} color={colors.negative} />
                     <Text style={styles.clearDiscardedText}>Clear all</Text>
