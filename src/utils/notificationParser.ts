@@ -577,12 +577,12 @@ export function parseNotification(text: string, appName: string, isKnownMerchant
   let confidenceScore = 0.9;
   if (merchantResult.confidence === "low") confidenceScore -= 0.35;
   if (sourceType === "unknown") confidenceScore -= 0.25;
-  if (amountCount > 1) confidenceScore -= 0.15;
+  if (amountCount > 1 && ambiguous) confidenceScore -= 0.15;
   if (ambiguous) confidenceScore -= 0.25;
   if (normalizedText.length < 25) confidenceScore -= 0.1;
 
   if ((matchedOnlyNewVerb || isUnknownDirection) && !isKnownMerchant) {
-    confidenceScore = Math.min(confidenceScore, 0.50);
+    confidenceScore = Math.min(confidenceScore, 0.70);
   }
 
   confidenceScore = Math.max(0.1, Math.min(1.0, confidenceScore));
