@@ -38,6 +38,7 @@ export interface ITransactionRepository {
   getAll(): Promise<Transaction[]>;
   upsert(tx: Transaction): Promise<Transaction>;
   remove(id: string): Promise<void>;
+  removeAllDiscarded(): Promise<void>;
   bulkUpsert(txs: Transaction[]): Promise<Transaction[]>;
   ingest(
     deliveryKey: string,
@@ -352,6 +353,17 @@ class TransactionRepositoryImpl implements ITransactionRepository {
       if (!raw) return;
       const list: Transaction[] = safeJsonParse(raw, []);
       const filtered = list.filter((t) => t.id !== id);
+      await AsyncStorage.setItem(TX_STORAGE_KEY, JSON.stringify(filtered));
+      this.notify(filtered);
+    });
+  }
+
+  async removeAllDiscarded(): Promise<void> {
+    return this.mutex.run(async () => {
+      const raw = await AsyncStorage.getItem(TX_STORAGE_KEY);
+      if (!raw) return;
+      const list: Transaction[] = safeJsonParse(raw, []);
+      const filtered = list.filter((t) => normalizeStatus(t.status) !== "discarded");
       await AsyncStorage.setItem(TX_STORAGE_KEY, JSON.stringify(filtered));
       this.notify(filtered);
     });

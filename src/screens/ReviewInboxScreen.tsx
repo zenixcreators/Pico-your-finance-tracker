@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { FlatList, Pressable, StyleSheet, Text, View, Alert } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -78,6 +78,26 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
         await handleConfirm(tx);
       }
     }
+  };
+
+  const handleClearAllDiscarded = () => {
+    if (discardedItems.length === 0) return;
+    Alert.alert(
+      "Delete all discarded items?",
+      `This will permanently delete ${discardedItems.length} discarded item${discardedItems.length === 1 ? "" : "s"} from storage.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete all",
+          style: "destructive",
+          onPress: async () => {
+            await transactionRepository.removeAllDiscarded();
+            setShowDiscarded(false);
+          },
+        },
+      ]
+    );
+  };
   };
 
   const topPadding = Math.max(insets.top, 24) + 12;
@@ -197,19 +217,31 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
           contentContainerStyle={styles.listContent}
           ListHeaderComponent={
             discardedItems.length > 0 ? (
-              <Pressable
-                onPress={() => setShowDiscarded((prev) => !prev)}
-                style={styles.toggleDiscardedRow}
-              >
-                <Text style={styles.toggleDiscardedText}>
-                  {showDiscarded ? "Show pending items" : `View ${discardedItems.length} discarded items`}
-                </Text>
-                <Ionicons
-                  name={showDiscarded ? "chevron-up" : "chevron-down"}
-                  size={16}
-                  color={colors.primary}
-                />
-              </Pressable>
+              <View style={styles.discardedHeaderBanner}>
+                <Pressable
+                  onPress={() => setShowDiscarded((prev) => !prev)}
+                  style={styles.toggleDiscardedRow}
+                >
+                  <Text style={styles.toggleDiscardedText}>
+                    {showDiscarded ? "Show pending items" : `View ${discardedItems.length} discarded items`}
+                  </Text>
+                  <Ionicons
+                    name={showDiscarded ? "chevron-up" : "chevron-down"}
+                    size={16}
+                    color={colors.primary}
+                  />
+                </Pressable>
+
+                {showDiscarded && (
+                  <Pressable
+                    onPress={handleClearAllDiscarded}
+                    style={({ pressed }) => [styles.clearDiscardedBtn, pressed && { opacity: 0.8 }]}
+                  >
+                    <Ionicons name="trash-outline" size={14} color={colors.negative} />
+                    <Text style={styles.clearDiscardedText}>Clear all</Text>
+                  </Pressable>
+                )}
+              </View>
             ) : null
           }
           ListEmptyComponent={
@@ -294,7 +326,15 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.textSecondary,
   },
+  discardedHeaderBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginBottom: 12,
+  },
   toggleDiscardedRow: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -302,7 +342,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     backgroundColor: colors.primaryContainer,
     borderRadius: radius.md,
-    marginBottom: 12,
+  },
+  clearDiscardedBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    backgroundColor: withOpacity(colors.negative, 0.12),
+    borderRadius: radius.md,
+  },
+  clearDiscardedText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 13,
+    color: colors.negative,
   },
   toggleDiscardedText: {
     fontFamily: fontFamily.bodyMedium,
