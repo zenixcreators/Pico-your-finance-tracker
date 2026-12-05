@@ -98,7 +98,6 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
       ]
     );
   };
-  };
 
   const topPadding = Math.max(insets.top, 24) + 12;
 
