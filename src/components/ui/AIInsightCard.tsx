@@ -22,7 +22,7 @@ export function AIInsightCard({ text, loading = false, emptyText = "Data acquisi
         <View style={styles.iconContainer}>
           {icon ?? <Ionicons color={colors.primary} name="sparkles" size={16} />}
         </View>
-        <Text style={styles.title}>Smart Insight</Text>
+        <Text style={styles.title}>Spending tip</Text>
       </View>
       <Text style={styles.text}>{body}</Text>
     </View>

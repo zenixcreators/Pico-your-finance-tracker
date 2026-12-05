@@ -271,7 +271,7 @@ export function PaymentCaptureModal({
             <View style={styles.sectionsContainer}>
               {/* Merchant Input */}
               <View style={styles.section}>
-                <SectionLabel>Merchant</SectionLabel>
+                <SectionLabel>Store or person</SectionLabel>
                 <TextInput
                   style={[
                     styles.merchantInput,

@@ -150,7 +150,7 @@ export function AllTransactionsScreen({ onBack, selectedMonth }: { onBack: () =>
           <Pressable onPress={onBack} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
           </Pressable>
-          <Text style={styles.title}>All Transactions</Text>
+          <Text style={styles.title}>All Expenses</Text>
           <Pressable onPress={promptExport} style={styles.exportBtn}>
             <Ionicons name="share-outline" size={20} color={colors.textPrimary} />
           </Pressable>
@@ -160,7 +160,7 @@ export function AllTransactionsScreen({ onBack, selectedMonth }: { onBack: () =>
         <View style={styles.searchBox}>
           <Ionicons name="search" size={18} color={colors.textSecondary} />
           <TextInput
-            placeholder="Search transactions..."
+                placeholder="Search expenses..."
             placeholderTextColor={colors.textDisabled}
             style={styles.searchInput}
             value={search}
@@ -222,7 +222,7 @@ export function AllTransactionsScreen({ onBack, selectedMonth }: { onBack: () =>
         ListEmptyComponent={
           <View style={styles.emptyState}>
             <Ionicons name="search-outline" size={32} color={colors.textDisabled} />
-            <Text style={styles.emptyText}>No transactions found</Text>
+                <Text style={styles.emptyText}>No expenses found</Text>
           </View>
         }
       />

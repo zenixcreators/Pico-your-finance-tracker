@@ -172,7 +172,7 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
           <Pressable onPress={onBack} style={styles.backBtn} accessibilityLabel="Go back">
             <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
           </Pressable>
-          <Text style={styles.title}>Review purchases</Text>
+          <Text style={styles.title}>Review expenses</Text>
           {confirmableCount > 0 ? (
             <Pressable onPress={handleConfirmAll} style={styles.confirmAllHeaderBtn} accessibilityLabel={`Confirm ${confirmableCount} payments`}>
               <Text style={styles.confirmAllHeaderText}>Confirm ({confirmableCount})</Text>
@@ -216,7 +216,7 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
                 {showDiscarded ? "No discarded items" : "All caught up"}
               </Text>
               <Text style={styles.emptySub}>
-                {showDiscarded ? "Discarded payments are kept 7 days before auto purge." : "No transactions currently need review."}
+                {showDiscarded ? "Removed expenses are kept for 7 days." : "No expenses need review."}
               </Text>
             </View>
           }

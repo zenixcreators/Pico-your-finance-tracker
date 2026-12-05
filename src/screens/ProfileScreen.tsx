@@ -21,6 +21,8 @@ import { hasSecurePin } from "@/utils/security";
 import { SetPinModal } from "@/components/modals/SetPinModal";
 import { ExportModal } from "@/components/modals/ExportModal";
 import { PermissionGuideModal } from "@/components/modals/PermissionGuideModal";
+import { SuccessModal } from "@/components/modals/SuccessModal";
+import * as LocalAuthentication from "expo-local-authentication";
 
 export function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -44,6 +46,11 @@ export function ProfileScreen() {
   const [showPermissionGuideModal, setShowPermissionGuideModal] = useState(false);
   const [isPermissionGranted, setIsPermissionGranted] = useState(false);
   const [permissionState, setPermissionState] = useState<string | null>(null);
+  const [successModal, setSuccessModal] = useState<{ visible: boolean; title: string; message: string }>({
+    visible: false,
+    title: "",
+    message: "",
+  });
 
   const [monthlyBudgetText, setMonthlyBudgetText] = useState<string>("");
   const [dailyLimitText, setDailyLimitText] = useState<string>("");
@@ -119,12 +126,14 @@ export function ProfileScreen() {
   const handleToggleAppLock = async (enabled: boolean) => {
     if (enabled) {
       const hasPin = await hasSecurePin();
-      if (!hasPin) {
+      if (!hasPin && !settings.biometricEnabled) {
         setShowSetPin(true);
         return;
       }
+      updateSettings({ lockEnabled: true });
+    } else {
+      updateSettings({ lockEnabled: false, biometricEnabled: false });
     }
-    updateSettings({ lockEnabled: enabled });
   };
 
   const handlePromptChangePin = () => {
@@ -171,8 +180,19 @@ export function ProfileScreen() {
             onClose={() => setShowSetPin(false)}
             onSuccess={() => {
               updateSettings({ lockEnabled: true });
-              Alert.alert("PIN Saved", "Your passcode has been updated securely.");
+              setSuccessModal({
+                visible: true,
+                title: "PIN Saved",
+                message: "Your passcode has been updated securely.",
+              });
             }}
+          />
+
+          <SuccessModal
+            visible={successModal.visible}
+            title={successModal.title}
+            message={successModal.message}
+            onClose={() => setSuccessModal((prev) => ({ ...prev, visible: false }))}
           />
 
           <ExportModal
@@ -192,7 +212,11 @@ export function ProfileScreen() {
             <View style={styles.groupCard}>
               {/* Profile Hero Header */}
               <Pressable
-                onLongPress={() => setShowDebug(true)}
+                onLongPress={() => {
+                  if (__DEV__) {
+                    setShowDebug(true);
+                  }
+                }}
                 delayLongPress={2000}
                 style={styles.profileHeaderRow}
               >
@@ -211,7 +235,7 @@ export function ProfileScreen() {
               <View style={styles.statsRow}>
                 <View style={styles.statPill}>
                   <Text style={styles.statVal}>{transactions.length}</Text>
-                  <Text style={styles.statLbl}>Transactions</Text>
+                  <Text style={styles.statLbl}>Expenses</Text>
                 </View>
                 <View style={styles.statPill}>
                   <Text style={styles.statVal}>{categories.length}</Text>
@@ -261,8 +285,8 @@ export function ProfileScreen() {
               <View style={styles.divider} />
 
               <ListRow
-                title="Monthly Budget"
-                subtitle="Total spending limit per month"
+                title="Monthly Limit"
+                subtitle="Your spending limit each month"
                 icon="wallet-outline"
                 iconColor="#2563EB"
                 iconBg="rgba(37, 99, 235, 0.12)"
@@ -314,10 +338,10 @@ export function ProfileScreen() {
             style={styles.section}
             entering={reduceMotion ? undefined : getSectionEntering(2)}
           >
-            <SectionLabel style={styles.sectionLabel}>AUTO-CAPTURE & DATA</SectionLabel>
+            <SectionLabel style={styles.sectionLabel}>TRACKING & DATA</SectionLabel>
             <View style={styles.groupCard}>
               <ListRow
-                title="Auto-Capture"
+                title="Automatic Tracking"
                 subtitle={permissionState || undefined}
                 icon="shield-checkmark-outline"
                 iconColor="#10B981"
@@ -342,8 +366,8 @@ export function ProfileScreen() {
                 <>
                   <View style={styles.divider} />
                   <ListRow
-                    title="Battery Settings"
-                    subtitle="Set unrestricted for background capture"
+                    title="Background Access"
+                    subtitle="Keep tracking active in the background"
                     icon="battery-charging-outline"
                     iconColor="#F59E0B"
                     iconBg="rgba(245, 158, 11, 0.12)"
@@ -356,7 +380,7 @@ export function ProfileScreen() {
               <View style={styles.divider} />
 
               <ListRow
-                title="Import Data"
+                title="Import"
                 subtitle="Import CSV statements or text"
                 icon="cloud-upload-outline"
                 iconColor="#6366F1"
@@ -368,8 +392,8 @@ export function ProfileScreen() {
               <View style={styles.divider} />
 
               <ListRow
-                title="Export Data"
-                subtitle="Share formatted transaction logs"
+                title="Export"
+                subtitle="Share your expense history"
                 icon="share-outline"
                 iconColor="#8B5CF6"
                 iconBg="rgba(139, 92, 246, 0.12)"
@@ -415,37 +439,53 @@ export function ProfileScreen() {
                     rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
                     onPress={handlePromptChangePin}
                   />
+
+                  <View style={styles.divider} />
+
+                  <ListRow
+                    title="Fingerprint / Face Unlock"
+                    subtitle="Unlock with Fingerprint or Face ID"
+                    icon="finger-print-outline"
+                    iconColor="#EC4899"
+                    iconBg="rgba(236, 72, 153, 0.12)"
+                    rightElement={
+                      <Switch
+                        value={settings.biometricEnabled}
+                        onValueChange={async (val) => {
+                          if (!val) {
+                            updateSettings({ biometricEnabled: false });
+                            return;
+                          }
+
+                          const [hasHardware, types, isEnrolled] = await Promise.all([
+                            LocalAuthentication.hasHardwareAsync(),
+                            LocalAuthentication.supportedAuthenticationTypesAsync(),
+                            LocalAuthentication.isEnrolledAsync(),
+                          ]);
+
+                          if (!hasHardware || types.length === 0 || !isEnrolled) {
+                            Alert.alert(
+                              "Biometrics unavailable",
+                              "Set up fingerprint or face unlock in Android settings before enabling biometric unlock."
+                            );
+                            return;
+                          }
+
+                          updateSettings({ biometricEnabled: true, lockEnabled: true });
+                        }}
+                        trackColor={{ false: colors.bgMuted, true: colors.primaryContainer }}
+                        thumbColor={settings.biometricEnabled ? colors.primary : colors.white}
+                      />
+                    }
+                  />
                 </>
               )}
 
               <View style={styles.divider} />
 
               <ListRow
-                title="Biometrics"
-                subtitle="Unlock with Fingerprint or Face ID"
-                icon="finger-print-outline"
-                iconColor="#EC4899"
-                iconBg="rgba(236, 72, 153, 0.12)"
-                rightElement={
-                  <Switch
-                    value={settings.biometricEnabled}
-                    onValueChange={(val) => {
-                      updateSettings({
-                        biometricEnabled: val,
-                        lockEnabled: val ? true : settings.lockEnabled,
-                      });
-                    }}
-                    trackColor={{ false: colors.bgMuted, true: colors.primaryContainer }}
-                    thumbColor={settings.biometricEnabled ? colors.primary : colors.white}
-                  />
-                }
-              />
-
-              <View style={styles.divider} />
-
-              <ListRow
-                title="Trusted Merchants"
-                subtitle="Auto-confirm frequent purchases"
+                title="Trusted Stores"
+                subtitle="Auto-confirm frequent expenses"
                 icon="checkmark-circle-outline"
                 iconColor="#10B981"
                 iconBg="rgba(16, 185, 129, 0.12)"
@@ -462,7 +502,7 @@ export function ProfileScreen() {
               <View style={styles.divider} />
 
               <ListRow
-                title="Privacy Mask"
+                title="Hide Amounts"
                 subtitle="Hide balances on main screens"
                 icon="eye-off-outline"
                 iconColor="#64748B"
@@ -479,9 +519,52 @@ export function ProfileScreen() {
             </View>
           </Animated.View>
 
+          {/* GROUP 4: ABOUT & LEGAL */}
+          <Animated.View
+            key={`${focusKey}-sec-4`}
+            style={styles.section}
+            entering={reduceMotion ? undefined : getSectionEntering(4)}
+          >
+            <SectionLabel style={styles.sectionLabel}>ABOUT & LEGAL</SectionLabel>
+            <View style={styles.groupCard}>
+              <ListRow
+                title="Privacy & Data Security"
+                subtitle="Read our official privacy policy and terms"
+                icon="document-text-outline"
+                iconColor="#2563EB"
+                iconBg="rgba(37, 99, 235, 0.12)"
+                rightElement={<Ionicons name="open-outline" size={18} color={colors.textSecondary} />}
+                onPress={() => Linking.openURL("https://zenixcreators.github.io/pico-legal")}
+              />
+
+              <View style={styles.divider} />
+
+              <ListRow
+                title="Contact Support"
+                subtitle="Get help or report a security concern"
+                icon="mail-outline"
+                iconColor="#0D9488"
+                iconBg="rgba(13, 148, 136, 0.12)"
+                rightElement={<Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
+                onPress={() => Linking.openURL("mailto:zenixcreators@gmail.com?subject=Pico%20Support")}
+              />
+
+              <View style={styles.divider} />
+
+              <ListRow
+                title="Pico Version"
+                subtitle="100% on-device private storage"
+                icon="information-circle-outline"
+                iconColor="#64748B"
+                iconBg="rgba(100, 116, 139, 0.12)"
+                rightElement={<Text style={styles.versionText}>v1.0.1</Text>}
+              />
+            </View>
+          </Animated.View>
+
           {/* Reset Action */}
           <Pressable onPress={confirmReset} style={styles.dangerZone}>
-            <Text style={styles.dangerText}>Factory reset</Text>
+            <Text style={styles.dangerText}>Delete all data</Text>
           </Pressable>
         </ScrollView>
       </AnimatedScreen>
@@ -678,5 +761,10 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bodyMedium,
     fontSize: 14,
     color: colors.negative,
+  },
+  versionText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 13,
+    color: colors.textSecondary,
   },
 });

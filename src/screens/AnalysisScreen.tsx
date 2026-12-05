@@ -421,7 +421,7 @@ export function AnalysisScreen() {
               entering={reduceMotion ? undefined : getSectionEntering(2, "rise")}
             >
               <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Category breakdown</Text>
+                <Text style={styles.sectionTitle}>Category details</Text>
               </View>
 
               <View style={styles.cardList}>
@@ -432,7 +432,7 @@ export function AnalysisScreen() {
                     </View>
                     <Text style={styles.emptyTitle}>No category breakdown yet</Text>
                     <Text style={styles.emptySubtitle}>
-                      {`Category analytics for ${monthLabel} will appear here as soon as transactions are logged.`}
+                      {`Category details for ${monthLabel} will appear here as soon as expenses are logged.`}
                     </Text>
                   </View>
                 ) : (

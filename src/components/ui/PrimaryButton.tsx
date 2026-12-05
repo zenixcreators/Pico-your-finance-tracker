@@ -70,7 +70,14 @@ export function PrimaryButton({
   });
 
   return (
-    <Animated.View style={[styles.shell, animatedButtonStyle, style]}>
+    <Animated.View
+      style={[
+        styles.shell,
+        { backgroundColor: disabled ? colors.bgMuted : colors.primary },
+        animatedButtonStyle,
+        style,
+      ]}
+    >
       <Pressable
         onPress={disabled || loading ? undefined : onPress}
         disabled={disabled || loading}
@@ -82,7 +89,13 @@ export function PrimaryButton({
         {loading ? (
           <ActivityIndicator color={colors.white} />
         ) : (
-          <Animated.Text style={[styles.label, animatedTextStyle]}>
+          <Animated.Text
+            style={[
+              styles.label,
+              { color: disabled ? colors.textDisabled : colors.white },
+              animatedTextStyle,
+            ]}
+          >
             {label}
           </Animated.Text>
         )}

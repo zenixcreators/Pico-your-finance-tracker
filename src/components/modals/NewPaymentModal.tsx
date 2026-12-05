@@ -141,7 +141,7 @@ export function NewPaymentModal({
         <View style={styles.header}>
           <View style={styles.headerTitleGroup}>
             <Text style={styles.title}>New payment</Text>
-            <Text style={styles.subtitle}>Add a transaction manually</Text>
+            <Text style={styles.subtitle}>Add an expense manually</Text>
           </View>
           <Pressable onPress={onClose} style={styles.closeBtn}>
             <Ionicons name="close" size={20} color={colors.textPrimary} />
@@ -160,7 +160,7 @@ export function NewPaymentModal({
         <View style={styles.sectionsContainer}>
           {/* Merchant Field */}
           <View style={styles.section}>
-            <SectionLabel>Merchant / Paid to</SectionLabel>
+            <SectionLabel>Store or person</SectionLabel>
             <TextInput
               style={[
                 styles.merchantInput,
@@ -221,7 +221,7 @@ export function NewPaymentModal({
           {/* Save Transaction Primary Button */}
           <View style={styles.buttonWrapper}>
             <PrimaryButton
-              label={saving ? "Saving..." : "Save transaction"}
+              label={saving ? "Saving..." : "Save expense"}
               onPress={handleSave}
               disabled={!canSave}
             />

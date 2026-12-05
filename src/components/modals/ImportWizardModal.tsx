@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -8,7 +8,8 @@ import {
   TextInput,
   FlatList,
   ActivityIndicator,
-  Alert
+  Alert,
+  Clipboard
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -25,12 +26,13 @@ import {
   ColumnMapping,
   UnifiedImportCandidate
 } from "@/utils/importerUtils";
+import { recognizeImageText } from "@/utils/ocr";
 
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import { parse, ParseResult } from "papaparse";
 
-type Step = "SOURCE" | "MAPPING" | "PREVIEW" | "RESULT" | "PASTE";
+type Step = "SCAN" | "PASTE" | "FILE" | "MAPPING" | "PREVIEW" | "RESULT";
 
 type ImportWizardModalProps = {
   onClose: () => void;
@@ -38,6 +40,9 @@ type ImportWizardModalProps = {
   initialTransactions?: Partial<Transaction>[];
   initialFileName?: string;
   initialSourceType?: "CSV" | "Text" | "Excel" | "Image Scan";
+  initialHeaders?: string[];
+  initialRows?: any[];
+  initialMapping?: ColumnMapping;
 };
 
 function candidateToTransaction(candidate: UnifiedImportCandidate): Partial<Transaction> {
@@ -60,10 +65,13 @@ function candidateToTransaction(candidate: UnifiedImportCandidate): Partial<Tran
 
 export function ImportWizardModal({
   onClose,
-  initialStep = "SOURCE",
+  initialStep = "SCAN",
   initialTransactions = [],
   initialFileName = "",
   initialSourceType = "CSV",
+  initialHeaders = [],
+  initialRows = [],
+  initialMapping,
 }: ImportWizardModalProps) {
   const insets = useSafeAreaInsets();
   const { transactions, importTransactions, undoImportSession } = useMoneyStore();
@@ -73,10 +81,11 @@ export function ImportWizardModal({
   const [fileName, setFileName] = useState(initialFileName);
   const [rawText, setRawText] = useState("");
   const [loading, setLoading] = useState(false);
+  const [isInputFocused, setIsInputFocused] = useState(false);
 
-  const [headers, setHeaders] = useState<string[]>([]);
-  const [rows, setRows] = useState<any[]>([]);
-  const [mapping, setMapping] = useState<ColumnMapping>({
+  const [headers, setHeaders] = useState<string[]>(initialHeaders);
+  const [rows, setRows] = useState<any[]>(initialRows);
+  const [mapping, setMapping] = useState<ColumnMapping>(initialMapping || {
     date: null, merchant: null, amount: null, debit: null, credit: null, category: null, notes: null, paymentApp: null
   });
 
@@ -84,56 +93,128 @@ export function ImportWizardModal({
   const [skippedItems, setSkippedItems] = useState<{ rawText: string; reason: string }[]>([]);
   const [importSummary, setImportSummary] = useState({ id: "", imported: 0, skipped: 0, dups: 0 });
 
-  const pickDocument = async (type: "CSV" | "Excel") => {
+  const isPickingRef = useRef(false);
+
+  const handlePasteFromClipboard = async () => {
     try {
+      const text = await Clipboard.getString();
+      if (text) {
+        setRawText(text);
+      }
+    } catch (err) {
+      // Ignore clipboard error
+    }
+  };
+
+  const handlePickScreenshot = async () => {
+    if (isPickingRef.current) return;
+    isPickingRef.current = true;
+    try {
+      setLoading(true);
       const result = await DocumentPicker.getDocumentAsync({
-        type: type === "CSV" ? ["text/csv", "text/comma-separated-values", "application/csv", "*/*"] : ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "*/*"],
+        type: "image/*",
+        multiple: false,
         copyToCacheDirectory: true,
       });
 
-      if (result.canceled) return;
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        setLoading(false);
+        isPickingRef.current = false;
+        return;
+      }
+      const file = result.assets[0];
+      setFileName(file.name);
+
+      const { text } = await recognizeImageText(file.uri);
+      const parsed = extractTransactionsFromText(text, [], "Image Scan");
+
+      if (parsed.candidates.length === 0) {
+        setLoading(false);
+        isPickingRef.current = false;
+        const reason = parsed.skipped[0]?.reason || "No debit transaction could be identified.";
+        Alert.alert("Could not read payment", `${reason} Please use a clearer screenshot or enter the payment manually.`);
+        return;
+      }
+
+      const extractedTransactions: Partial<Transaction>[] = parsed.candidates.map((candidate) => ({
+        id: candidate.id,
+        merchant: candidate.merchant,
+        amount: candidate.amount,
+        timestamp: candidate.timestamp,
+        categoryId: candidate.categoryId,
+        paymentApp: candidate.paymentApp,
+        reason: candidate.reasons.length > 0 ? candidate.reasons.join(" · ") : "OCR scan",
+        source: "Image Scan",
+        status: candidate.status === "needs_review" ? "pending" : candidate.status,
+        utr: candidate.referenceId,
+      }));
+
+      setParsedTransactions(extractedTransactions);
+      setSkippedItems(parsed.skipped);
+      setSourceType("Image Scan");
+      setStep("PREVIEW");
+      setLoading(false);
+    } catch (err: any) {
+      console.error("Pick screenshot error:", err);
+      setLoading(false);
+      Alert.alert("Error", "Could not analyze selected screenshot.");
+    } finally {
+      isPickingRef.current = false;
+    }
+  };
+
+  const pickDocument = async () => {
+    if (isPickingRef.current) return;
+    isPickingRef.current = true;
+    try {
+      setLoading(true);
+      const result = await DocumentPicker.getDocumentAsync({
+        type: "*/*",
+        multiple: false,
+        copyToCacheDirectory: true,
+      });
+
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        setLoading(false);
+        isPickingRef.current = false;
+        return;
+      }
 
       const file = result.assets[0];
-
-      if (type === "CSV" && !file.name.toLowerCase().endsWith(".csv")) {
-          Alert.alert("Invalid File", "Please select a valid CSV file.");
-          return;
-      }
-
       setFileName(file.name);
-      setLoading(true);
 
-      if (type === "CSV") {
-        const content = await FileSystem.readAsStringAsync(file.uri);
-        parse<Record<string, string>>(content, {
-          header: true,
-          skipEmptyLines: true,
-          complete: (results: ParseResult<Record<string, string>>) => {
-            if (results.data.length === 0) {
-              Alert.alert("Empty File", "No transactions found in this file.");
-              setLoading(false);
-              return;
-            }
-            setHeaders(results.meta.fields || []);
-            setRows(results.data);
-            setMapping(autoDetectColumns(results.meta.fields || []));
-            setSourceType("CSV");
-            setStep("MAPPING");
+      const content = await FileSystem.readAsStringAsync(file.uri);
+      parse<Record<string, string>>(content, {
+        header: true,
+        skipEmptyLines: true,
+        complete: (results: ParseResult<Record<string, string>>) => {
+          if (!results.data || results.data.length === 0) {
+            Alert.alert("Empty File", "No transactions found in this statement file.");
             setLoading(false);
-          },
-          error: (err: Error) => {
-            Alert.alert("Parse Error", "Unable to parse this CSV file: " + err.message);
-            setLoading(false);
+            isPickingRef.current = false;
+            return;
           }
-        });
-      } else {
-        Alert.alert("Coming Soon", "Excel direct import is being finalized. Please use CSV for now.");
-        setLoading(false);
-      }
+          setHeaders(results.meta.fields || []);
+          setRows(results.data);
+          setMapping(autoDetectColumns(results.meta.fields || []));
+          setSourceType("CSV");
+          setStep("MAPPING");
+          setLoading(false);
+          isPickingRef.current = false;
+        },
+        error: (err: Error) => {
+          Alert.alert("Parse Error", "Unable to parse this statement file: " + err.message);
+          setLoading(false);
+          isPickingRef.current = false;
+        }
+      });
     } catch (err: any) {
       console.error("Pick Error:", err);
       Alert.alert("Error", `An error occurred: ${err.message || 'Unknown error'}`);
       setLoading(false);
+      isPickingRef.current = false;
+    } finally {
+      isPickingRef.current = false;
     }
   };
 
@@ -226,87 +307,188 @@ export function ImportWizardModal({
     setStep("RESULT");
   };
 
-  const renderSourceStep = () => (
+  const lineCount = rawText.trim() ? rawText.trim().split("\n").length : 0;
+  const canAnalyze = rawText.trim().length > 0 && !loading;
+
+  const renderScanStep = () => (
     <View style={styles.stepContainer}>
-      <Text style={styles.stepTitle}>Import Method</Text>
-      <Text style={styles.stepSub}>Select how you'd like to bring in your transactions.</Text>
+      <View style={styles.stepHeaderGroup}>
+        <Text style={styles.stepTitle}>Scan Payment Screenshot</Text>
+        <Text style={styles.stepSub}>
+          Select a payment receipt or app screenshot (Google Pay, PhonePe, Paytm).
+        </Text>
+      </View>
 
-      <View style={styles.sourceList}>
-        <Pressable
-          onPress={() => pickDocument("CSV")}
-          android_ripple={{ color: 'rgba(26, 115, 232, 0.08)' }}
-          style={({ pressed }) => [styles.methodItem, pressed && { opacity: 0.8 }]}
-        >
-          <View style={styles.methodIcon}>
-            <Ionicons name="document-text-outline" size={22} color={colors.primary} />
-          </View>
-          <View style={styles.methodContent}>
-            <Text style={styles.methodTitle}>CSV File</Text>
-            <Text style={styles.methodSub}>Import .csv document from device</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
-        </Pressable>
+      <View style={styles.actionCard}>
+        <View style={styles.actionCardIconBoxYellow}>
+          <Ionicons name="image-outline" size={36} color="#FBBC04" />
+        </View>
+        <Text style={styles.actionCardTitle}>Select Image / Screenshot</Text>
+        <Text style={styles.actionCardSub}>
+          Extract payment details automatically using image recognition.
+        </Text>
 
         <Pressable
-          onPress={() => pickDocument("Excel")}
-          android_ripple={{ color: 'rgba(26, 115, 232, 0.08)' }}
-          style={({ pressed }) => [styles.methodItem, pressed && { opacity: 0.8 }]}
+          onPress={handlePickScreenshot}
+          disabled={loading}
+          android_ripple={{ color: 'rgba(255, 255, 255, 0.2)' }}
+          style={({ pressed }) => [styles.primaryBtnWidth, pressed && styles.pressed]}
         >
-          <View style={styles.methodIcon}>
-            <Ionicons name="grid-outline" size={22} color={colors.primary} />
-          </View>
-          <View style={styles.methodContent}>
-            <Text style={styles.methodTitle}>Excel File</Text>
-            <Text style={styles.methodSub}>Import .xlsx spreadsheet</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
-        </Pressable>
-
-        <Pressable
-          onPress={() => setStep("PASTE")}
-          android_ripple={{ color: 'rgba(26, 115, 232, 0.08)' }}
-          style={({ pressed }) => [styles.methodItem, pressed && { opacity: 0.8 }]}
-        >
-          <View style={styles.methodIcon}>
-            <Ionicons name="clipboard-outline" size={22} color={colors.textSecondary} />
-          </View>
-          <View style={styles.methodContent}>
-            <Text style={styles.methodTitle}>Paste Text</Text>
-            <Text style={styles.methodSub}>Paste transaction lines manually</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+          {loading ? (
+            <ActivityIndicator color={colors.white} />
+          ) : (
+            <Text style={styles.primaryBtnText}>Choose Image</Text>
+          )}
         </Pressable>
       </View>
 
-      {loading && (
-        <View style={styles.loadingOverlay}>
-          <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.loadingText}>Reading file...</Text>
+      <View style={[styles.actionRow, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <Pressable onPress={onClose} style={styles.secondaryBtn}>
+          <Text style={styles.secondaryBtnText}>Close</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  const renderFileStep = () => (
+    <View style={styles.stepContainer}>
+      <View style={styles.stepHeaderGroup}>
+        <Text style={styles.stepTitle}>Bank Statement File</Text>
+        <Text style={styles.stepSub}>
+          Select a bank statement file (.csv or .txt) from your device.
+        </Text>
+      </View>
+
+      <View style={styles.actionCard}>
+        <View style={styles.actionCardIconBoxBlue}>
+          <Ionicons name="document-text-outline" size={36} color={colors.primary} />
         </View>
-      )}
+        <Text style={styles.actionCardTitle}>Select Statement File</Text>
+        <Text style={styles.actionCardSub}>
+          Upload statement file directly from your bank or payment app.
+        </Text>
+
+        <Pressable
+          onPress={pickDocument}
+          disabled={loading}
+          android_ripple={{ color: 'rgba(255, 255, 255, 0.2)' }}
+          style={({ pressed }) => [styles.primaryBtnWidth, pressed && styles.pressed]}
+        >
+          {loading ? (
+            <ActivityIndicator color={colors.white} />
+          ) : (
+            <Text style={styles.primaryBtnText}>Choose CSV File</Text>
+          )}
+        </Pressable>
+      </View>
+
+      <View style={[styles.actionRow, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <Pressable onPress={onClose} style={styles.secondaryBtn}>
+          <Text style={styles.secondaryBtnText}>Close</Text>
+        </Pressable>
+      </View>
     </View>
   );
 
   const renderPasteStep = () => (
     <View style={styles.stepContainer}>
-      <Text style={styles.stepTitle}>Paste Data</Text>
-      <Text style={styles.stepSub}>Paste one payment per line, for example: Swiggy 245 on 20-Oct-2026.</Text>
+      <View style={styles.stepHeaderGroup}>
+        <Text style={styles.stepTitle}>Paste Data</Text>
+        <Text style={styles.stepSub}>
+          Paste payment alerts or text logs (one per line).{"\n"}Example: Swiggy 245 on 20-Oct-2026.
+        </Text>
+      </View>
 
-      <TextInput
-        multiline
-        style={styles.textArea}
-        value={rawText}
-        onChangeText={setRawText}
-        placeholder={"Swiggy 245 on 20-Oct-2026\nUber 180 on 20-Oct-2026"}
-        placeholderTextColor={colors.textDisabled}
-      />
+      {/* Styled Card Container */}
+      <View
+        style={[
+          styles.pasteCard,
+          isInputFocused && styles.pasteCardFocused,
+        ]}
+      >
+        {/* Card Header Helper */}
+        <View style={styles.pasteCardHeader}>
+          <View style={styles.pasteHeaderLeft}>
+            <View style={styles.pasteIconBox}>
+              <Ionicons name="chatbox-ellipses-outline" size={16} color={colors.primary} />
+            </View>
+            <Text style={styles.pasteHeaderTitle}>Text / SMS Logs</Text>
+          </View>
 
-      <View style={styles.actionRow}>
-        <Pressable onPress={() => setStep("SOURCE")} style={styles.secondaryBtn}>
-            <Text style={styles.secondaryBtnText}>Back</Text>
+          <Pressable
+            onPress={handlePasteFromClipboard}
+            android_ripple={{ color: 'rgba(26, 115, 232, 0.12)' }}
+            style={({ pressed }) => [styles.clipboardBtn, pressed && styles.pressed]}
+          >
+            <Ionicons name="clipboard-outline" size={14} color={colors.primary} />
+            <Text style={styles.clipboardBtnText}>Paste</Text>
+          </Pressable>
+        </View>
+
+        {/* Text Input Area */}
+        <TextInput
+          multiline
+          style={styles.textArea}
+          value={rawText}
+          onChangeText={setRawText}
+          onFocus={() => setIsInputFocused(true)}
+          onBlur={() => setIsInputFocused(false)}
+          placeholder={"Swiggy 245 on 20-Oct-2026\nUber 180 on 20-Oct-2026\nPaid 450 to Starbucks"}
+          placeholderTextColor={colors.textDisabled}
+          autoCapitalize="sentences"
+          autoCorrect={false}
+        />
+
+        {/* Card Footer Helper */}
+        <View style={styles.pasteCardFooter}>
+          {rawText.length > 0 ? (
+            <Pressable onPress={() => setRawText("")} style={styles.clearTextBtn}>
+              <Text style={styles.clearTextBtnText}>Clear text</Text>
+            </Pressable>
+          ) : (
+            <View />
+          )}
+
+          <View style={styles.lineCountBadge}>
+            <Text style={styles.lineCountText}>
+              {lineCount} {lineCount === 1 ? "line" : "lines"}
+            </Text>
+          </View>
+        </View>
+      </View>
+
+      {/* Fixed Action Row Footer */}
+      <View style={[styles.actionRow, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <Pressable
+          onPress={onClose}
+          android_ripple={{ color: 'rgba(26, 115, 232, 0.08)' }}
+          style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+        >
+          <Text style={styles.secondaryBtnText}>Back</Text>
         </Pressable>
-        <Pressable onPress={handlePasteProcess} style={styles.primaryBtnSmall}>
-            {loading ? <ActivityIndicator color={colors.white} /> : <Text style={styles.primaryBtnText}>Analyze</Text>}
+
+        <Pressable
+          onPress={handlePasteProcess}
+          disabled={!canAnalyze}
+          android_ripple={{ color: 'rgba(255, 255, 255, 0.2)' }}
+          style={({ pressed }) => [
+            styles.primaryBtnSmall,
+            !canAnalyze && styles.primaryBtnDisabled,
+            pressed && canAnalyze && styles.pressed,
+          ]}
+        >
+          {loading ? (
+            <ActivityIndicator color={colors.white} size="small" />
+          ) : (
+            <Text
+              style={[
+                styles.primaryBtnText,
+                !canAnalyze && styles.primaryBtnTextDisabled,
+              ]}
+            >
+              Analyze
+            </Text>
+          )}
         </Pressable>
       </View>
     </View>
@@ -314,10 +496,12 @@ export function ImportWizardModal({
 
   const renderMappingStep = () => (
     <View style={styles.stepContainer}>
-      <Text style={styles.stepTitle}>Map Columns</Text>
-      <Text style={styles.stepSub}>Match your CSV headers to Pico fields.</Text>
+      <View style={styles.stepHeaderGroup}>
+        <Text style={styles.stepTitle}>Map Columns</Text>
+        <Text style={styles.stepSub}>Match your CSV headers to Pico fields.</Text>
+      </View>
 
-      <ScrollView style={styles.mappingList}>
+      <ScrollView style={styles.mappingList} showsVerticalScrollIndicator={false}>
         {(Object.keys(mapping) as Array<keyof ColumnMapping>).map(key => (
           <View key={key} style={styles.mappingRow}>
             <Text style={styles.mappingLabel}>{key.toUpperCase()}</Text>
@@ -342,9 +526,14 @@ export function ImportWizardModal({
         ))}
       </ScrollView>
 
-      <Pressable onPress={applyMapping} style={styles.primaryBtn}>
-        <Text style={styles.primaryBtnText}>Preview Import</Text>
-      </Pressable>
+      <View style={[styles.actionRow, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <Pressable onPress={onClose} style={styles.secondaryBtn}>
+          <Text style={styles.secondaryBtnText}>Back</Text>
+        </Pressable>
+        <Pressable onPress={applyMapping} style={styles.primaryBtnSmall}>
+          <Text style={styles.primaryBtnText}>Preview Import</Text>
+        </Pressable>
+      </View>
     </View>
   );
 
@@ -357,7 +546,7 @@ export function ImportWizardModal({
       }))).filter(Boolean);
 
       if (months.length === 1) {
-        return `This transaction will be added to ${months[0]} because that is the detected transaction month.`;
+        return `Transactions will be added to ${months[0]} based on detected transaction date.`;
       } else if (months.length > 1) {
         return `Transactions will be added to their detected months (${months.join(", ")}).`;
       }
@@ -366,8 +555,10 @@ export function ImportWizardModal({
 
     return (
       <View style={styles.stepContainer}>
-        <Text style={styles.stepTitle}>Review & Confirm</Text>
-        <Text style={styles.stepSub}>Found {parsedTransactions.length} {parsedTransactions.length === 1 ? "transaction" : "transactions"}. Tap name to edit if needed.</Text>
+        <View style={styles.stepHeaderGroup}>
+          <Text style={styles.stepTitle}>Review & Confirm</Text>
+          <Text style={styles.stepSub}>Found {parsedTransactions.length} {parsedTransactions.length === 1 ? "transaction" : "transactions"}. Tap name to edit if needed.</Text>
+        </View>
 
         {detectedMonthText && (
           <View style={styles.detectedMonthBanner}>
@@ -379,6 +570,7 @@ export function ImportWizardModal({
         <FlatList
           data={parsedTransactions}
           keyExtractor={(item) => item.id!}
+          showsVerticalScrollIndicator={false}
           renderItem={({ item }) => {
               const isDup = isDuplicate(transactions, item);
               return (
@@ -390,7 +582,7 @@ export function ImportWizardModal({
                             onChangeText={(newMerchant) => {
                               setParsedTransactions(prev => prev.map(t => t.id === item.id ? { ...t, merchant: newMerchant } : t));
                             }}
-                            placeholder="Merchant name"
+                            placeholder="Store or person"
                             placeholderTextColor={colors.textDisabled}
                           />
                           <Text style={styles.previewDate}>
@@ -436,7 +628,7 @@ export function ImportWizardModal({
           style={styles.previewList}
         />
 
-        <View style={styles.actionRow}>
+        <View style={[styles.actionRow, { paddingBottom: Math.max(insets.bottom, 12) }]}>
           <Pressable
             onPress={() => {
               if (sourceType === "Text" && rawText.length > 0) {
@@ -444,7 +636,7 @@ export function ImportWizardModal({
               } else if (headers.length > 0) {
                 setStep("MAPPING");
               } else {
-                setStep("SOURCE");
+                onClose();
               }
             }}
             style={styles.secondaryBtn}
@@ -476,11 +668,11 @@ export function ImportWizardModal({
         </View>
       </View>
 
-      <View style={styles.actionRow}>
+      <View style={[styles.actionRow, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <Pressable
             onPress={() => {
                 undoImportSession(importSummary.id);
-                setStep("SOURCE");
+                onClose();
             }}
             style={styles.secondaryBtn}
         >
@@ -498,14 +690,15 @@ export function ImportWizardModal({
   return (
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: topPadding }]}>
-        <Text style={styles.headerTitle}>Import Wizard</Text>
+        <Text style={styles.headerTitle}>Import</Text>
         <Pressable onPress={onClose} style={styles.closeBtn}>
           <Ionicons name="close" size={20} color={colors.textPrimary} />
         </Pressable>
       </View>
 
       <View style={styles.content}>
-        {step === "SOURCE" && renderSourceStep()}
+        {step === "SCAN" && renderScanStep()}
+        {step === "FILE" && renderFileStep()}
         {step === "PASTE" && renderPasteStep()}
         {step === "MAPPING" && renderMappingStep()}
         {step === "PREVIEW" && renderPreviewStep()}
@@ -552,6 +745,9 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: spacing.md
   },
+  stepHeaderGroup: {
+    gap: spacing.xs,
+  },
   stepTitle: {
     fontFamily: fontFamily.display,
     fontSize: 22,
@@ -580,6 +776,44 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.primary,
     lineHeight: 16,
+  },
+  actionCard: {
+    alignItems: 'center',
+    backgroundColor: colors.bgSurface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  actionCardIconBoxYellow: {
+    width: 64,
+    height: 64,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: withOpacity('#FBBC04', 0.14),
+  },
+  actionCardIconBoxBlue: {
+    width: 64,
+    height: 64,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primaryContainer,
+  },
+  actionCardTitle: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 16,
+    color: colors.textPrimary,
+    textAlign: 'center',
+  },
+  actionCardSub: {
+    fontFamily: fontFamily.body,
+    fontSize: 13,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: spacing.sm,
   },
   sourceList: {
     gap: spacing.sm
@@ -648,6 +882,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
+  primaryBtnWidth: {
+    alignSelf: 'stretch',
+    backgroundColor: colors.primary,
+    height: 48,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   primaryBtnSmall: {
     flex: 1,
     backgroundColor: colors.primary,
@@ -660,6 +902,89 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bodyMedium,
     fontSize: 14,
     color: colors.white,
+  },
+  primaryBtnTextDisabled: {
+    color: colors.textDisabled,
+  },
+  primaryBtnDisabled: {
+    backgroundColor: colors.borderSubtle,
+  },
+  pressed: {
+    opacity: 0.82,
+  },
+  pasteCard: {
+    flex: 1,
+    backgroundColor: colors.bgSurface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    padding: spacing.md,
+  },
+  pasteCardFocused: {
+    borderColor: colors.primary,
+  },
+  pasteCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  pasteHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  pasteIconBox: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primaryContainer,
+  },
+  pasteHeaderTitle: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+    color: colors.textPrimary,
+  },
+  clipboardBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primaryContainer,
+  },
+  clipboardBtnText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
+    color: colors.primary,
+  },
+  pasteCardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.sm,
+  },
+  clearTextBtn: {
+    paddingVertical: 4,
+  },
+  clearTextBtnText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
+    color: colors.negative,
+  },
+  lineCountBadge: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    backgroundColor: colors.bgElevated,
+  },
+  lineCountText: {
+    fontFamily: fontFamily.body,
+    fontSize: 11,
+    color: colors.textSecondary,
   },
   mappingList: {
     flex: 1

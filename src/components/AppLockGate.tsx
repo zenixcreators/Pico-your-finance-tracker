@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import * as LocalAuthentication from "expo-local-authentication";
 import { Ionicons } from "@expo/vector-icons";
@@ -8,7 +8,7 @@ import { useMoneyStore } from "@/state/MoneyStore";
 import { colors } from "@/theme/colors";
 import { radius, spacing } from "@/theme/spacing";
 import { fontFamily } from "@/theme/typography";
-import { checkLockoutStatus, resetThrottling, verifyPin } from "@/utils/security";
+import { checkLockoutStatus, hasSecurePin, resetThrottling, verifyPin } from "@/utils/security";
 
 type AppLockGateProps = {
   children: ReactNode;
@@ -29,7 +29,14 @@ export function AppLockGate({ children }: AppLockGateProps) {
   const [pin, setPin] = useState("");
   const [message, setMessage] = useState("");
   const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [pinConfigured, setPinConfigured] = useState(false);
   const [lockoutSecs, setLockoutSecs] = useState(0);
+  const biometricPromptActive = useRef(false);
+  const biometricPromptAttempted = useRef(false);
+
+  useEffect(() => {
+    hasSecurePin().then(setPinConfigured).catch(() => setPinConfigured(false));
+  }, [locked, settings.lockEnabled]);
 
   useEffect(() => {
     const checkBiometrics = async () => {
@@ -86,7 +93,16 @@ export function AppLockGate({ children }: AppLockGateProps) {
   }, [lockoutSecs]);
 
   useEffect(() => {
+    if (!locked) {
+      biometricPromptAttempted.current = false;
+      biometricPromptActive.current = false;
+    }
+  }, [locked]);
+
+  useEffect(() => {
     if (locked && settings.lockEnabled && settings.biometricEnabled && biometricAvailable) {
+      if (biometricPromptAttempted.current) return;
+      biometricPromptAttempted.current = true;
       const timer = setTimeout(() => {
         unlockWithBiometric();
       }, 300);
@@ -95,6 +111,11 @@ export function AppLockGate({ children }: AppLockGateProps) {
   }, [locked, settings.lockEnabled, settings.biometricEnabled, biometricAvailable]);
 
   const unlockWithPin = async () => {
+    if (!pinConfigured) {
+      setMessage("No Pico PIN is set. Use biometrics or create a PIN in Settings.");
+      return;
+    }
+
     const result = await verifyPin(pin);
     if (result.success) {
       setPin("");
@@ -115,12 +136,13 @@ export function AppLockGate({ children }: AppLockGateProps) {
   };
 
   const unlockWithBiometric = async () => {
-    if (!biometricAvailable) {
+    if (!biometricAvailable || biometricPromptActive.current) {
       setMessage("Biometrics not set up or unavailable on this device.");
       return;
     }
 
     try {
+      biometricPromptActive.current = true;
       // On Android, disableDeviceFallback: true allows repeat biometric prompts without crashes
       const result = await LocalAuthentication.authenticateAsync({
         promptMessage: "Unlock Pico",
@@ -141,6 +163,8 @@ export function AppLockGate({ children }: AppLockGateProps) {
     } catch (e) {
       console.warn("Biometric failed", e);
       setMessage("Biometric prompt error. Enter PIN.");
+    } finally {
+      biometricPromptActive.current = false;
     }
   };
 
@@ -155,27 +179,37 @@ export function AppLockGate({ children }: AppLockGateProps) {
           <Ionicons color={colors.primary} name="lock-closed" size={24} />
         </View>
         <Text style={styles.title}>Pico Locked</Text>
-        <Text style={styles.subtitle}>Enter your PIN to continue.</Text>
-        <TextInput
-          accessibilityLabel="App lock PIN"
-          keyboardType="number-pad"
-          maxLength={8}
-          onChangeText={setPin}
-          placeholder="PIN"
-          placeholderTextColor={colors.textDisabled}
-          secureTextEntry
-          style={styles.input}
-          value={pin}
-          editable={lockoutSecs === 0}
-        />
+        <Text style={styles.subtitle}>
+          {pinConfigured && biometricAvailable && settings.biometricEnabled
+            ? "Use biometrics or your Pico PIN to continue."
+            : pinConfigured
+              ? "Enter your Pico PIN to continue."
+              : "Use biometrics to continue."}
+        </Text>
+        {pinConfigured ? (
+          <>
+            <TextInput
+              accessibilityLabel="App lock PIN"
+              keyboardType="number-pad"
+              maxLength={8}
+              onChangeText={setPin}
+              placeholder="PIN"
+              placeholderTextColor={colors.textDisabled}
+              secureTextEntry
+              style={styles.input}
+              value={pin}
+              editable={lockoutSecs === 0}
+            />
+            <GradientButton
+              accessibilityLabel="Unlock app"
+              disabled={pin.length === 0 || lockoutSecs > 0}
+              label="Unlock with PIN"
+              onPress={unlockWithPin}
+            />
+          </>
+        ) : null}
         {message ? <Text style={styles.message}>{message}</Text> : null}
-        <GradientButton
-          accessibilityLabel="Unlock app"
-          disabled={pin.length === 0 || lockoutSecs > 0}
-          label="Unlock"
-          onPress={unlockWithPin}
-        />
-        {settings.biometricEnabled ? (
+        {settings.biometricEnabled && biometricAvailable ? (
           <Pressable
             accessibilityLabel="Unlock with biometrics"
             accessibilityRole="button"

@@ -456,8 +456,10 @@ export function parseSmsLine(line: string): {
   if (!trimmed) return null;
 
   // Ignore credits, salary, deposits, refunds, balance rows
-  const isCredit = /\b(?:credited|received|salary|refund|deposited|deposit|cr|cashback)\b/i.test(trimmed) &&
-                   !/\b(?:debited|spent|paid|sent|dr|withdrawal|deducted|charged)\b/i.test(trimmed);
+  const isCredit =
+    (/\b(?:credited|crdtd|credted|received|recived|recieved|recvd|rcvd|recd|salary|refund|deposited|deposit|cr|cashback)\b/i.test(trimmed) ||
+     /\bin\s+your\s+[a-z0-9\s]*?(?:bank|account|a\/c|ac|card)\b/i.test(trimmed)) &&
+    !/\b(?:debited|spent|paid|sent|dr|withdrawal|deducted|charged)\b/i.test(trimmed);
 
   if (isCredit) {
     return {

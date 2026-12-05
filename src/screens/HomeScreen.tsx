@@ -386,7 +386,7 @@ export function HomeScreen() {
             entering={reduceMotion ? undefined : getSectionEntering(1, "scaleIn")}
           >
             <View style={styles.heroHeader}>
-                <Text style={styles.heroLabel}>Total spending</Text>
+                <Text style={styles.heroLabel}>Total spent</Text>
                 {lastMonthSpend > 0 ? (
                   <View style={[styles.trendBadge, { backgroundColor: diffPercent <= 0 ? withOpacity(colors.positive, 0.1) : withOpacity(colors.negative, 0.1) }]}>
                       <Ionicons
@@ -426,18 +426,18 @@ export function HomeScreen() {
               style={styles.statCard}
               entering={reduceMotion ? undefined : getSectionEntering(2, "slideLeft")}
             >
-              <Text style={styles.statTitle}>Today's spend</Text>
+              <Text style={styles.statTitle}>Spent today</Text>
               <AmountText amount={dashboardTodaySpend} size="large" />
-              <Text style={styles.statSub}>Current cycle</Text>
+              <Text style={styles.statSub}>Today</Text>
             </Animated.View>
             <Animated.View
               key={`${focusKey}-sec-2b`}
               style={styles.statCard}
               entering={reduceMotion ? undefined : getSectionEntering(2, "slideRight")}
             >
-              <Text style={styles.statTitle}>Daily budget</Text>
+              <Text style={styles.statTitle}>Today's limit</Text>
               <AmountText amount={settings.dailyLimit} size="large" color={colors.textSecondary} />
-              <Text style={styles.statSub}>Target limit</Text>
+              <Text style={styles.statSub}>Daily limit</Text>
             </Animated.View>
           </View>
 
@@ -478,9 +478,9 @@ export function HomeScreen() {
             entering={reduceMotion ? undefined : getSectionEntering(4, "rise")}
           >
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Category breakdown</Text>
+              <Text style={styles.sectionTitle}>Categories</Text>
               <Pressable onPress={() => navigation.navigate("Explore")}>
-                <Text style={styles.clearBtn}>See all</Text>
+                <Text style={styles.clearBtn}>View all</Text>
               </Pressable>
             </View>
             <CategoryBreakdownGrid
@@ -502,15 +502,15 @@ export function HomeScreen() {
               <Text style={styles.sectionTitle}>
                   {selectedDayISO && !isNaN(new Date(selectedDayISO).getTime())
                       ? `${new Date(selectedDayISO).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`
-                      : 'Recent activity'}
+                      : 'Recent spending'}
               </Text>
               {selectedDayISO || selectedFilterCategoryId ? (
                   <Pressable onPress={() => { setSelectedDayISO(null); setSelectedFilterCategoryId(null); }}>
-                      <Text style={styles.clearBtn}>Clear filter</Text>
+                      <Text style={styles.clearBtn}>Clear</Text>
                   </Pressable>
               ) : (
                   <Pressable onPress={() => setShowAllTransactions(true)}>
-                      <Text style={styles.clearBtn}>See all</Text>
+                      <Text style={styles.clearBtn}>View all</Text>
                   </Pressable>
               )}
             </View>
@@ -561,7 +561,7 @@ export function HomeScreen() {
                   </Text>
                   <Text style={styles.emptySubtitle}>
                     {selectedDayISO || selectedFilterCategoryId
-                      ? "Try clearing filters to see all transactions"
+                      ? "Try clearing filters to see all expenses"
                       : "Bank notifications and imported statements will appear here."}
                   </Text>
 

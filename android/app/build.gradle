@@ -104,15 +104,26 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            if (project.hasProperty('MYAPP_RELEASE_STORE_FILE') || System.getenv('MYAPP_RELEASE_STORE_FILE')) {
+                storeFile file(System.getenv('MYAPP_RELEASE_STORE_FILE') ?: project.findProperty('MYAPP_RELEASE_STORE_FILE'))
+                storePassword System.getenv('MYAPP_RELEASE_STORE_PASSWORD') ?: project.findProperty('MYAPP_RELEASE_STORE_PASSWORD')
+                keyAlias System.getenv('MYAPP_RELEASE_KEY_ALIAS') ?: project.findProperty('MYAPP_RELEASE_KEY_ALIAS')
+                keyPassword System.getenv('MYAPP_RELEASE_KEY_PASSWORD') ?: project.findProperty('MYAPP_RELEASE_KEY_PASSWORD')
+            } else {
+                storeFile file('debug.keystore')
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
@@ -178,5 +189,22 @@ dependencies {
         implementation("com.facebook.react:hermes-android")
     } else {
         implementation jscFlavor
+    }
+}
+
+afterEvaluate {
+    def reanimatedProject = findProject(":react-native-reanimated")
+    def workletsProject = findProject(":react-native-worklets")
+    if (reanimatedProject && workletsProject) {
+        def reanimatedReleaseTask = reanimatedProject.tasks.findByName("externalNativeBuildRelease")
+        def workletsCopyReleaseTask = workletsProject.tasks.findByName("copyReleaseJniLibsProjectAndLocalJars")
+        if (reanimatedReleaseTask && workletsCopyReleaseTask) {
+            reanimatedReleaseTask.dependsOn(workletsCopyReleaseTask)
+        }
+        def reanimatedDebugTask = reanimatedProject.tasks.findByName("externalNativeBuildDebug")
+        def workletsCopyDebugTask = workletsProject.tasks.findByName("copyDebugJniLibsProjectAndLocalJars")
+        if (reanimatedDebugTask && workletsCopyDebugTask) {
+            reanimatedDebugTask.dependsOn(workletsCopyDebugTask)
+        }
     }
 }

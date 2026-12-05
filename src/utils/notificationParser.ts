@@ -147,11 +147,12 @@ const STRONG_OUTGOING_VERBS = [
 const STRONG_INCOMING_VERBS = [
   /\bpaid\s+you\b/i,
   /\bsent\s+you\b/i,
-  /\breceived\s+(?:from|via|by)\b/i,
-  /\breceived\b/i,
-  /\bcredited\b/i,
+  /\b(?:received|recived|recieved|recvd|rcvd|rec'd|recd)\s+(?:from|via|by|in)\b/i,
+  /\b(?:received|recived|recieved|recvd|rcvd|rec'd|recd)\b/i,
+  /\b(?:credited|crdtd|credted|cr'd)\b/i,
   /\bdeposited\b/i,
   /\badded\s+to\b/i,
+  /\bin\s+your\s+[a-z0-9\s]*?(?:bank|account|a\/c|ac|card)\b/i,
   ...BANK_CREDIT_DEBIT_ABBR_INCOMING,
   /\brefunded?\b/i,
   /\breversal\b/i,
@@ -200,8 +201,13 @@ export function classifyDirection(text: string, targetIndex: number = 0): Direct
   let closestOutgoingDist = Infinity;
   let closestIncomingDist = Infinity;
 
-  // Exceptions for incoming phrases containing "paid" or "sent"
-  if (/\b(?:paid|sent)\s+you\b/i.test(sentence) || /\breceived\s+(?:from|via|by)\b/i.test(sentence)) {
+  // Exceptions for incoming phrases containing "paid", "sent" or typos of "received" / "in your bank account"
+  if (
+    /\b(?:paid|sent)\s+you\b/i.test(sentence) ||
+    /\b(?:received|recived|recieved|recvd|rcvd|rec'd|recd)\s+(?:from|via|by|in)\b/i.test(sentence) ||
+    /\b(?:received|recived|recieved|recvd|rcvd|rec'd|recd)\b/i.test(sentence) ||
+    /\bin\s+your\s+[a-z0-9\s]*?(?:bank|account|a\/c|ac|card)\b/i.test(sentence)
+  ) {
     closestIncomingDist = 0;
   }
 
@@ -239,7 +245,7 @@ const PRIMARY_DEBIT_VERBS = STRONG_OUTGOING_VERBS;
 const REJECT_FUTURE_OR_REMINDER = /\b(will be debited|to be debited|will be charged|scheduled|due on|reminder|statement|mini\s*statement|bill generated|minimum due|mandate created|collect request|requesting money)\b/i;
 const REJECT_FAILED_TRANSACTIONS = /\b(failed|declined|unsuccessful|rejected)\b/i;
 
-const INCOMING_OR_REVERSAL_WORDS = /\b(received|credited|credit|refund|reversal|reversed|salary|loan disbursed|interest credited|cashback)\b/i;
+const INCOMING_OR_REVERSAL_WORDS = /\b(received|recived|recieved|recvd|rcvd|recd|credited|crdtd|credted|credit|refund|reversal|reversed|salary|loan disbursed|interest credited|cashback)\b/i;
 const OUTGOING_AMOUNT_WORDING = /(?:debited|debit|spent|paid|sent|transferred|transfer|purchase|withdrawn|auto-?debit|payment|txn\s+of|deducted|charged|withdrawal|used\s+at|dr)\s*[:.-]?\s*(?:₹|rs\.?|inr)?\s*[\d,]+(?:\.\d{1,2})?|[\d,]+(?:\.\d{1,2})?\s*(?:debited|spent|paid|sent|transferred|withdrawn|deducted|charged|withdrawal|used\s+at|dr)\b/i;
 const REAL_OTP_CONTEXT = /\b(otp|one-?time password|verification code|security code|do not share|auth code)\b/i;
 const PROMO_WORDS = /\b(coupon|offer|discount|sale|deal|voucher|promo|promocode|win|won|scratch card|eligible|pre-?approved|approved|apply now|limited period|valid till|expires|flat|flat off|off|shop now|refer|contest|lucky draw|gift card|terms apply|t&c|tnc|up to|upto|use code|claim|earn|enjoy)\b/i;

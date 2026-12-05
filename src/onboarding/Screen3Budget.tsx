@@ -225,7 +225,7 @@ export function Screen3Budget({
       <View style={styles.textBlock}>
         <Text style={styles.title}>Set a monthly budget</Text>
         <Text style={styles.body}>
-          Your rings fill as you spend. You can change this anytime in Profile.
+          Your rings fill as you spend. You can change this anytime in Settings.
         </Text>
       </View>
 

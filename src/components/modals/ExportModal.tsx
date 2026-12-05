@@ -179,7 +179,7 @@ export function ExportModal({
 
             {/* Live Content Preview */}
             <View style={styles.previewSection}>
-              <Text style={styles.previewLabel}>File Preview</Text>
+              <Text style={styles.previewLabel}>Preview</Text>
               <View style={styles.previewContainer}>
                 <ScrollView
                   nestedScrollEnabled
@@ -214,7 +214,7 @@ export function ExportModal({
                 ]}
               >
                 <Ionicons name="download-outline" size={18} color={colors.primary} />
-                <Text style={styles.actionBtnSecondaryText}>Save to device</Text>
+                <Text style={styles.actionBtnSecondaryText}>Save</Text>
               </Pressable>
 
               <Pressable

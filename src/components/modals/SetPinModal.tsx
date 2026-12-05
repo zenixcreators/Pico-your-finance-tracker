@@ -33,11 +33,15 @@ export function SetPinModal({ visible, onClose, onSuccess }: SetPinModalProps) {
 
   const handleSave = async () => {
     if (pin.length < 4) {
-      setError("PIN must be at least 4 digits.");
+      setError("PIN must be at least 4 digits (e.g. 1234).");
+      return;
+    }
+    if (confirmPin.length === 0) {
+      setError("Please re-enter your PIN in the Confirm PIN field.");
       return;
     }
     if (pin !== confirmPin) {
-      setError("PINs do not match. Please try again.");
+      setError("PINs do not match. Please re-enter confirm PIN.");
       return;
     }
 
@@ -54,7 +58,25 @@ export function SetPinModal({ visible, onClose, onSuccess }: SetPinModalProps) {
     }
   };
 
-  const isValid = pin.length >= 4 && confirmPin.length >= 4 && pin === confirmPin;
+  const handlePinChange = (text: string) => {
+    const cleaned = text.replace(/[^\d]/g, "").slice(0, 8);
+    setPin(cleaned);
+    setError("");
+    if (confirmPin && cleaned && confirmPin.length >= cleaned.length && confirmPin !== cleaned) {
+      setError("PINs do not match.");
+    }
+  };
+
+  const handleConfirmPinChange = (text: string) => {
+    const cleaned = text.replace(/[^\d]/g, "").slice(0, 8);
+    setConfirmPin(cleaned);
+    setError("");
+    if (pin && cleaned && cleaned.length >= pin.length && cleaned !== pin) {
+      setError("PINs do not match.");
+    }
+  };
+
+  const isButtonDisabled = saving;
 
   if (!visible) return null;
 
@@ -76,7 +98,7 @@ export function SetPinModal({ visible, onClose, onSuccess }: SetPinModalProps) {
 
           <View style={styles.titleGroup}>
             <Text style={styles.title}>Create App Lock PIN</Text>
-        <Text style={styles.subtitle}>Enter a 4 to 8 digit passcode to secure Pico.</Text>
+            <Text style={styles.subtitle}>Enter a 4 to 8 digit passcode to secure Pico.</Text>
           </View>
 
           <View style={styles.formGroup}>
@@ -88,15 +110,13 @@ export function SetPinModal({ visible, onClose, onSuccess }: SetPinModalProps) {
               value={pin}
               onFocus={() => setFocusedInput("pin")}
               onBlur={() => setFocusedInput(null)}
-              onChangeText={(text) => {
-                setPin(text);
-                setError("");
-              }}
+              onChangeText={handlePinChange}
               placeholder="••••"
               placeholderTextColor={colors.textDisabled}
               style={[
                 styles.input,
                 focusedInput === "pin" && styles.inputFocused,
+                Boolean(error) && styles.inputError,
               ]}
             />
           </View>
@@ -110,15 +130,13 @@ export function SetPinModal({ visible, onClose, onSuccess }: SetPinModalProps) {
               value={confirmPin}
               onFocus={() => setFocusedInput("confirm")}
               onBlur={() => setFocusedInput(null)}
-              onChangeText={(text) => {
-                setConfirmPin(text);
-                setError("");
-              }}
+              onChangeText={handleConfirmPinChange}
               placeholder="••••"
               placeholderTextColor={colors.textDisabled}
               style={[
                 styles.input,
                 focusedInput === "confirm" && styles.inputFocused,
+                Boolean(error) && styles.inputError,
               ]}
             />
           </View>
@@ -129,7 +147,7 @@ export function SetPinModal({ visible, onClose, onSuccess }: SetPinModalProps) {
             <PrimaryButton
               label={saving ? "Saving..." : "Set PIN"}
               onPress={handleSave}
-              disabled={!isValid || saving}
+              disabled={isButtonDisabled}
             />
           </View>
         </View>
@@ -226,6 +244,10 @@ const styles = StyleSheet.create({
     borderColor: colors.primary, // Google Blue active focus ring (#1A73E8)
     borderWidth: 2,
     backgroundColor: colors.bgSurface,
+  },
+  inputError: {
+    borderColor: colors.negative,
+    borderWidth: 1.5,
   },
   errorText: {
     fontFamily: fontFamily.body,

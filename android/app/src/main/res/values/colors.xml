@@ -3,4 +3,14 @@
   <color name="iconBackground">#FFFFFF</color>
   <color name="colorPrimary">#023c69</color>
   <color name="colorPrimaryDark">#F8F9FA</color>
+  <color name="today_widget_card_bg">#F3EDF7</color>
+  <color name="today_widget_primary_text">#1D1B20</color>
+  <color name="today_widget_secondary_text">#49454F</color>
+  <color name="today_widget_ring_track">#E8DEF8</color>
+  <color name="today_widget_chip_bg">#E8DEF8</color>
+  <color name="today_widget_chip_text">#1D192B</color>
+  <color name="today_widget_ring_green">#6750A4</color>
+  <color name="today_widget_ring_amber">#7D5260</color>
+  <color name="today_widget_ring_red">#B3261E</color>
+  <color name="today_widget_cat_backdrop">#F3EDF7</color>
 </resources>

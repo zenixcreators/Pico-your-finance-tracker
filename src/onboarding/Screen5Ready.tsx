@@ -121,7 +121,7 @@ export function Screen5Ready({
       {/* TEXT BLOCK */}
       <View style={styles.textBlock}>
         <Text style={styles.title}>You're set</Text>
-        <Text style={styles.body}>Change any of this later in Profile.</Text>
+        <Text style={styles.body}>Change any of this later in Settings.</Text>
       </View>
 
       {/* SUMMARY CARD */}

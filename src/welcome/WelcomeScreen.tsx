@@ -150,12 +150,13 @@ export function WelcomeScreen({ userName, onReady, onFinished }: Props) {
       reveal(ripple1, 400, 1400);
       reveal(ripple2, 750, 1400);
 
-      // 3. Coin first, then four independent color segments radiate outward.
+      // 3. Coin first, then reveal all four color segments in their own
+      // final positions at the same time.
       reveal(coinProgress, 80, 300);
-      reveal(arc0, 300, 400);
-      reveal(arc1, 420, 400);
-      reveal(arc2, 540, 400);
-      reveal(arc3, 660, 400);
+      reveal(arc0, 300, 650);
+      reveal(arc1, 300, 650);
+      reveal(arc2, 300, 650);
+      reveal(arc3, 300, 650);
 
       // 4. Skip Hint (700ms)
       reveal(hintProgress, 500, 250);
@@ -230,14 +231,27 @@ export function WelcomeScreen({ userName, onReady, onFinished }: Props) {
     transform: [{ scale: exitProgress.interpolate({ inputRange: [0, 1], outputRange: [1, 1.04] }) }],
   };
 
-  // Arc Segment Animated Styles (rotate & scale reveal)
-  const arcStyle0 = { opacity: arc0 };
+  // Each arc stays in its own final quadrant and grows from a small rounded
+  // dot into its full colored segment.
+  const arcStyle0 = {
+    opacity: arc0,
+  };
+  const arcStyle1 = {
+    opacity: arc1,
+  };
+  const arcStyle2 = {
+    opacity: arc2,
+  };
+  const arcStyle3 = {
+    opacity: arc3,
+  };
 
-  const arcStyle1 = { opacity: arc1 };
-
-  const arcStyle2 = { opacity: arc2 };
-
-  const arcStyle3 = { opacity: arc3 };
+  const arcDasharrays = [arc0, arc1, arc2, arc3].map((arc) =>
+    arc.interpolate({
+      inputRange: [0, 1],
+      outputRange: [`3 ${circumference - 3}`, `24 ${circumference - 24}`],
+    })
+  );
 
   const arcStyles = [arcStyle0, arcStyle1, arcStyle2, arcStyle3];
   const coinStyle = { opacity: coinProgress, transform: [{ scale: coinProgress.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 1.15, 1] }) }] };
@@ -333,27 +347,27 @@ export function WelcomeScreen({ userName, onReady, onFinished }: Props) {
           {/* Google 4-Color Animated Ring with 4 Animated Arc Segment Views */}
           <View style={[styles.ring, { width: layout.ring, height: layout.ring }]}>
             {[
-              ["#4285F4", -90],
-              ["#EA4335", 0],
-              ["#FBBC04", 90],
-              ["#34A853", 180],
-            ].map(([color, rotation], i) => (
+              "#4285F4",
+              "#EA4335",
+              "#FBBC04",
+              "#34A853",
+            ].map((color, i) => (
               <Animated.View
                 key={String(color)}
                 style={[StyleSheet.absoluteFill, arcStyles[i]]}
               >
                 <Svg width={layout.ring} height={layout.ring} viewBox="0 0 44 44">
                   <G x={22} y={22}>
-                    <G rotation={rotation as number} origin="0,0">
+                    <G rotation={[-90, 0, 90, 180][i]} origin="0,0">
                       <AnimatedCircle
                         cx={0}
                         cy={0}
                         r={18}
                         fill="none"
-                        stroke={color as string}
+                        stroke={color}
                         strokeWidth={3.6}
                         strokeLinecap="round"
-                        strokeDasharray="24 89.097"
+                        strokeDasharray={arcDasharrays[i] as any}
                       />
                     </G>
                   </G>

@@ -897,7 +897,13 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
   };
 
   const updateSettings = (input: Partial<AppSettings>) => {
-    setSettings((current) => ({ ...current, ...input }));
+    setSettings((current) => {
+      const next = { ...current, ...input };
+      if (input.lockEnabled === false) {
+        next.biometricEnabled = false;
+      }
+      return next;
+    });
   };
 
   const toggleFavoriteIcon = (icon: string) => {

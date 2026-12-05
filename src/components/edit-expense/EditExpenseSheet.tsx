@@ -272,9 +272,9 @@ export function EditExpenseSheet({
                   onChangeText={setMerchant}
                   onFocus={() => setIsMerchantFocused(true)}
                   onBlur={() => setIsMerchantFocused(false)}
-                  placeholder="Merchant name"
+                  placeholder="Store or person"
                   placeholderTextColor={colors.textDisabled}
-                  accessibilityLabel="Merchant name"
+                  accessibilityLabel="Store or person"
                 />
               </View>
 

@@ -3,16 +3,12 @@ import { FlatList, Pressable, StyleSheet, Text, View, Alert, Modal, Image } from
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeInDown } from "react-native-reanimated";
-import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system/legacy";
 
-import { useMoneyStore, Transaction } from "@/state/MoneyStore";
+import { useMoneyStore } from "@/state/MoneyStore";
 import { colors, withOpacity } from "@/theme/colors";
 import { layout, radius, spacing } from "@/theme/spacing";
 import { fontFamily } from "@/theme/typography";
 import { ImportWizardModal } from "@/components/modals/ImportWizardModal";
-import { extractTransactionsFromText } from "@/utils/importerUtils";
-import { recognizeImageText } from "@/utils/ocr";
 
 export function ImportHistoryScreen({ onBack }: { onBack: () => void }) {
   const insets = useSafeAreaInsets();
@@ -20,10 +16,7 @@ export function ImportHistoryScreen({ onBack }: { onBack: () => void }) {
 
   const [wizardConfig, setWizardConfig] = useState<{
     visible: boolean;
-    initialStep?: "SOURCE" | "PASTE" | "PREVIEW";
-    initialFileName?: string;
-    initialTransactions?: Partial<Transaction>[];
-    initialSourceType?: "CSV" | "Text" | "Excel" | "Image Scan";
+    initialStep?: "SCAN" | "PASTE" | "FILE";
   }>({
     visible: false,
   });
@@ -41,51 +34,6 @@ export function ImportHistoryScreen({ onBack }: { onBack: () => void }) {
         }
       ]
     );
-  };
-
-  const handlePickScreenshot = async () => {
-    try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: ["image/*"],
-        copyToCacheDirectory: true,
-      });
-
-      if (result.canceled) return;
-      const file = result.assets[0];
-
-      const { text } = await recognizeImageText(file.uri);
-      const parsed = extractTransactionsFromText(text, [], "Image Scan");
-
-      if (parsed.candidates.length === 0) {
-        const reason = parsed.skipped[0]?.reason || "No debit transaction could be identified.";
-        Alert.alert("Could not read payment", `${reason} Please use a clearer screenshot or enter the payment manually.`);
-        return;
-      }
-
-      const extractedTransactions: Partial<Transaction>[] = parsed.candidates.map((candidate) => ({
-        id: candidate.id,
-        merchant: candidate.merchant,
-        amount: candidate.amount,
-        timestamp: candidate.timestamp,
-        categoryId: candidate.categoryId,
-        paymentApp: candidate.paymentApp,
-        reason: candidate.reasons.length > 0 ? candidate.reasons.join(" · ") : "OCR scan",
-        source: "Image Scan",
-        status: candidate.status === "needs_review" ? "pending" : candidate.status,
-        utr: candidate.referenceId,
-      }));
-
-      setWizardConfig({
-        visible: true,
-        initialStep: "PREVIEW",
-        initialFileName: file.name,
-        initialTransactions: extractedTransactions,
-        initialSourceType: "Image Scan"
-      });
-    } catch (err: any) {
-      console.error("Pick screenshot error:", err);
-      Alert.alert("Error", "Could not analyze selected screenshot.");
-    }
   };
 
   const renderItem = ({ item }: { item: any }) => (
@@ -152,20 +100,20 @@ export function ImportHistoryScreen({ onBack }: { onBack: () => void }) {
           >
             {/* Title & Description */}
             <View style={styles.cardHeroHeader}>
-              <Text style={styles.cardHeroTitle}>Import transactions</Text>
+              <Text style={styles.cardHeroTitle}>Import expenses</Text>
               <Text style={styles.cardHeroSubText}>
-                Bring your transactions into one place.{"\n"}Choose a method below.
+                Bring your expenses into one place.{"\n"}Choose a method below.
               </Text>
             </View>
 
             {/* Option 1: Scan payment screenshot */}
             <Pressable
-              onPress={handlePickScreenshot}
+              onPress={() => setWizardConfig({ visible: true, initialStep: "SCAN" })}
               android_ripple={{ color: 'rgba(26, 115, 232, 0.08)' }}
-              style={({ pressed }) => [styles.methodRow, pressed && styles.methodRowPressed]}
+              style={({ pressed }) => [styles.methodCard, pressed && styles.methodCardPressed]}
             >
               <View style={[styles.methodIconBox, { backgroundColor: 'rgba(251, 188, 4, 0.12)' }]}>
-                <Ionicons name="image-outline" size={24} color="#FBBC04" />
+                <Ionicons name="image-outline" size={22} color="#FBBC04" />
               </View>
               <View style={styles.methodMeta}>
                 <Text style={styles.methodTitle}>Scan payment screenshot</Text>
@@ -176,16 +124,14 @@ export function ImportHistoryScreen({ onBack }: { onBack: () => void }) {
               <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
             </Pressable>
 
-            <View style={styles.innerRowDivider} />
-
             {/* Option 2: Paste SMS or text logs */}
             <Pressable
               onPress={() => setWizardConfig({ visible: true, initialStep: "PASTE" })}
               android_ripple={{ color: 'rgba(26, 115, 232, 0.08)' }}
-              style={({ pressed }) => [styles.methodRow, pressed && styles.methodRowPressed]}
+              style={({ pressed }) => [styles.methodCard, pressed && styles.methodCardPressed]}
             >
               <View style={[styles.methodIconBox, { backgroundColor: 'rgba(52, 168, 83, 0.12)' }]}>
-                <Ionicons name="chatbox-outline" size={24} color="#34A853" />
+                <Ionicons name="chatbox-outline" size={22} color="#34A853" />
               </View>
               <View style={styles.methodMeta}>
                 <Text style={styles.methodTitle}>Paste SMS or text logs</Text>
@@ -196,21 +142,19 @@ export function ImportHistoryScreen({ onBack }: { onBack: () => void }) {
               <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
             </Pressable>
 
-            <View style={styles.innerRowDivider} />
-
-            {/* Option 3: Bank CSV statements */}
+            {/* Option 3: Bank statement file */}
             <Pressable
-              onPress={() => setWizardConfig({ visible: true, initialStep: "SOURCE" })}
+              onPress={() => setWizardConfig({ visible: true, initialStep: "FILE" })}
               android_ripple={{ color: 'rgba(26, 115, 232, 0.08)' }}
-              style={({ pressed }) => [styles.methodRow, pressed && styles.methodRowPressed]}
+              style={({ pressed }) => [styles.methodCard, pressed && styles.methodCardPressed]}
             >
               <View style={[styles.methodIconBox, { backgroundColor: 'rgba(66, 133, 244, 0.12)' }]}>
-                <Ionicons name="document-text-outline" size={24} color="#1A73E8" />
+                <Ionicons name="document-text-outline" size={22} color="#1A73E8" />
               </View>
               <View style={styles.methodMeta}>
-                <Text style={styles.methodTitle}>Bank CSV statements</Text>
+                <Text style={styles.methodTitle}>Bank statement file (CSV / TXT)</Text>
                 <Text style={styles.methodSub}>
-                  Upload .csv statement files from your bank or app.
+                  Select .csv statement file directly from your device.
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
@@ -243,15 +187,12 @@ export function ImportHistoryScreen({ onBack }: { onBack: () => void }) {
       <Modal
         visible={wizardConfig.visible}
         animationType="slide"
-        presentationStyle="pageSheet"
+        statusBarTranslucent
         onRequestClose={() => setWizardConfig({ visible: false })}
       >
         <ImportWizardModal
           onClose={() => setWizardConfig({ visible: false })}
           initialStep={wizardConfig.initialStep}
-          initialFileName={wizardConfig.initialFileName}
-          initialTransactions={wizardConfig.initialTransactions}
-          initialSourceType={wizardConfig.initialSourceType}
         />
       </Modal>
     </View>
@@ -381,14 +322,21 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 18,
   },
-  methodRow: {
+  methodCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: radius.md,
+    backgroundColor: colors.bgSurfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
     gap: 14,
+    marginVertical: 4,
   },
-  methodRowPressed: {
-    opacity: 0.7,
+  methodCardPressed: {
+    backgroundColor: colors.primaryContainer,
+    borderColor: colors.primary,
   },
   methodIconBox: {
     width: 48,

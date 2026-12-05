@@ -12,5 +12,10 @@ local.properties
 *.hprof
 .cxx/
 
+# Keystores & Signing
+*.keystore
+*.jks
+!debug.keystore
+
 # Bundle artifacts
 *.jsbundle

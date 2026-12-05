@@ -1,4 +1,4 @@
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { colors, withOpacity } from "@/theme/colors";
@@ -35,9 +35,9 @@ export function PermissionGuideModal({
           {/* Heading */}
           <Text style={styles.title}>Auto-log expenses?</Text>
 
-          {/* Core Value Prop */}
+          {/* Core Disclosure Text */}
           <Text style={styles.desc}>
-            Detect UPI & bank payments automatically as you spend.
+            Pico reads the text of notifications from your banking and payment apps to log expenses for you. This happens only on your phone. The text is never uploaded or shared. Chat and social apps are ignored. You can turn this off any time in Android settings.
           </Text>
 
           {/* Privacy Badge */}
@@ -45,6 +45,15 @@ export function PermissionGuideModal({
             <Ionicons name="shield-checkmark" size={12} color={colors.positive} />
             <Text style={styles.privacyBadgeText}>100% private on your phone</Text>
           </View>
+
+          {/* Privacy Policy Link */}
+          <Pressable
+            onPress={() => Linking.openURL("https://zenixcreators.github.io/pico-legal")}
+            style={styles.legalLinkBtn}
+          >
+            <Text style={styles.legalLinkText}>Read Privacy Policy & Terms</Text>
+            <Ionicons name="open-outline" size={11} color={colors.primary} />
+          </Pressable>
 
           {/* Action Row */}
           <View style={styles.btnRow}>
@@ -59,7 +68,7 @@ export function PermissionGuideModal({
               }}
               style={styles.enableBtn}
             >
-              <Text style={styles.enableText}>Enable</Text>
+              <Text style={styles.enableText}>Agree and continue</Text>
             </Pressable>
           </View>
         </View>
@@ -74,11 +83,11 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0, 0, 0, 0.6)",
     justifyContent: "center",
     alignItems: "center",
-    paddingHorizontal: spacing.xl,
+    paddingHorizontal: spacing.lg,
   },
   dialogCard: {
     width: "100%",
-    maxWidth: 300,
+    maxWidth: 320,
     backgroundColor: colors.bgSurface,
     borderRadius: radius.xl,
     padding: spacing.lg,
@@ -110,11 +119,11 @@ const styles = StyleSheet.create({
   },
   desc: {
     fontFamily: fontFamily.body,
-    fontSize: 13,
+    fontSize: 12.5,
     color: colors.textSecondary,
     textAlign: "center",
     lineHeight: 18,
-    paddingHorizontal: spacing.xs,
+    paddingHorizontal: spacing.xxs,
   },
   privacyBadge: {
     flexDirection: "row",
@@ -131,9 +140,22 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.positive,
   },
+  legalLinkBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 4,
+    paddingVertical: 2,
+  },
+  legalLinkText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 11,
+    color: colors.primary,
+    textDecorationLine: "underline",
+  },
   btnRow: {
     flexDirection: "row",
-    gap: spacing.sm,
+    gap: spacing.xs,
     marginTop: spacing.md,
     width: "100%",
   },
@@ -149,20 +171,22 @@ const styles = StyleSheet.create({
   },
   cancelText: {
     fontFamily: fontFamily.bodyMedium,
-    fontSize: 13,
+    fontSize: 12,
     color: colors.textSecondary,
   },
   enableBtn: {
-    flex: 1,
+    flex: 1.4,
     height: 44,
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: 4,
   },
   enableText: {
     fontFamily: fontFamily.bodyMedium,
-    fontSize: 13,
+    fontSize: 12,
     color: colors.white,
+    textAlign: "center",
   },
 });

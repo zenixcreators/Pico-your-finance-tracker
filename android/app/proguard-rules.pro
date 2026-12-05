@@ -11,4 +11,31 @@
 -keep class com.swmansion.reanimated.** { *; }
 -keep class com.facebook.react.turbomodule.** { *; }
 
-# Add any project specific keep options here:
+# Manifest Components
+-keep class com.pico.app.MainActivity { *; }
+-keep class com.pico.app.MainApplication { *; }
+
+# Pico App Widgets
+-keep class com.pico.app.PicoWidgetModule { *; }
+-keep class com.pico.app.PicoWidgetPackage { *; }
+-keep class com.pico.app.TodayWidgetProvider { *; }
+
+# react-native-android-notification-listener (Service & Headless Task)
+-keep class com.lesimoes.androidnotificationlistener.** { *; }
+
+# Notifee
+-keep class io.invertase.notifee.** { *; }
+
+# Expo Secure Store
+-keep class expo.modules.securestore.** { *; }
+
+# Expo Local Authentication
+-keep class expo.modules.localauthentication.** { *; }
+
+# Expo Crypto
+-keep class expo.modules.crypto.** { *; }
+
+# MLKit Text Recognition
+-keep class com.google.mlkit.vision.text.** { *; }
+-keep class com.google.android.gms.vision.text.** { *; }
+-keep class net.infinitered.reactnativemlkit.** { *; }

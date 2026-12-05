@@ -209,23 +209,6 @@ export async function handleNotificationAction(actionId: string, transactionId?:
       await transactionRepository.mutateStatus(transactionId, "discarded", "notification");
       await notifee.cancelNotification(`pending_${transactionId}`);
       await updateSummaryNotification();
-
-      await notifee.displayNotification({
-        id: `undo_${transactionId}`,
-        title: `Discarded ${formatRupeeAmount(tx.amount)} to ${tx.merchant}`,
-        body: "Tap Undo to restore",
-        android: {
-          channelId: CHANNEL_UNDO,
-          autoCancel: true,
-          actions: [
-            {
-              title: "Undo",
-              pressAction: { id: "undo" },
-            },
-          ],
-        },
-        data: { transactionId },
-      });
     }
   } else if (actionId === "undo" && transactionId) {
     await transactionRepository.mutateStatus(transactionId, "pending", "ui");
@@ -263,7 +246,7 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
     const txId = detail.notification?.data?.transactionId as string | undefined;
     await handleNotificationAction(actionId, txId);
   } else if (type === EventType.DISMISSED) {
-    // Swipe-away NEVER confirms. Re-post or reconcile once.
-    await reconcilePendingNotifications();
+    // When a notification is dismissed / swiped away, do NOT force-repost individual notifications.
+    await updateSummaryNotification();
   }
 });
