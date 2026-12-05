@@ -370,8 +370,6 @@ const styles = StyleSheet.create({
     color: colors.textWarning,
     flex: 1,
   },
-    flex: 1,
-  },
   refundBadge: {
     flexDirection: "row",
     alignItems: "center",
