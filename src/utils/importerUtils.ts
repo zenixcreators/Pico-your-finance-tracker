@@ -74,19 +74,171 @@ export function formatMonthYearLabel(yearMonthStr: string): string {
   return `${MONTH_NAMES_SHORT[m]} ${y}`;
 }
 
-export function matchCategoryFromExport(categoryStr: string): string {
+export function matchCategoryDynamic(
+  categoryStr: string,
+  availableCategories: Array<{ id: string; name: string; emoji?: string }> = []
+): string {
   if (!categoryStr) return "uncategorized";
-  const lower = categoryStr.toLowerCase().trim();
 
-  if (lower.includes("bill") || lower.includes("flash") || lower.includes("electric") || lower.includes("recharge") || lower.includes("emi")) return "bills";
-  if (lower.includes("groc") || lower.includes("cart") || lower.includes("blinkit") || lower.includes("zepto") || lower.includes("supermarket") || lower.includes("mart")) return "grocery";
-  if (lower.includes("food") || lower.includes("restau") || lower.includes("zomato") || lower.includes("swiggy") || lower.includes("cafe") || lower.includes("dining") || lower.includes("ice cream") || lower.includes("tiffen")) return "food";
-  if (lower.includes("shop") || lower.includes("bag") || lower.includes("cloth") || lower.includes("fashion") || lower.includes("flipkart") || lower.includes("amazon") || lower.includes("trends")) return "shopping";
-  if (lower.includes("trav") || lower.includes("car") || lower.includes("uber") || lower.includes("ola") || lower.includes("rapido") || lower.includes("cab") || lower.includes("ride") || lower.includes("bus") || lower.includes("flight") || lower.includes("train") || lower.includes("confirm ticket")) return "travel";
-  if (lower.includes("heal") || lower.includes("med") || lower.includes("pharmacy") || lower.includes("apollo") || lower.includes("doctor")) return "health";
-  if (lower.includes("fun") || lower.includes("game") || lower.includes("movie") || lower.includes("entertainment") || lower.includes("netflix") || lower.includes("hotstar")) return "fun";
+  const rawLower = categoryStr.toLowerCase().trim();
+  const cleanCategory = categoryStr
+    .replace(/[\u{1F300}-\u{1F6FF}\u{1F900}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, "")
+    .replace(/[^a-zA-Z0-9&\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .toLowerCase()
+    .trim();
+
+  if (!cleanCategory && !rawLower) return "uncategorized";
+
+  // 1. Direct match against user's active categories (IDs, names, or clean names)
+  for (const cat of availableCategories) {
+    const catIdLower = cat.id.toLowerCase().trim();
+    const catNameLower = cat.name.toLowerCase().trim();
+    const catCleanName = cat.name.replace(/[^a-zA-Z0-9&\s]/g, " ").replace(/\s+/g, " ").toLowerCase().trim();
+
+    if (
+      rawLower === catIdLower ||
+      cleanCategory === catIdLower ||
+      rawLower === catNameLower ||
+      cleanCategory === catCleanName ||
+      (catCleanName.length >= 3 && cleanCategory.includes(catCleanName)) ||
+      (cleanCategory.length >= 3 && catCleanName.includes(cleanCategory))
+    ) {
+      return cat.id;
+    }
+  }
+
+  // 2. Dynamic Keyword Synonym Matcher for Standard Categories
+  if (
+    cleanCategory.includes("bill") ||
+    cleanCategory.includes("utility") ||
+    cleanCategory.includes("utilities") ||
+    cleanCategory.includes("electric") ||
+    cleanCategory.includes("recharge") ||
+    cleanCategory.includes("emi") ||
+    cleanCategory.includes("rent") ||
+    cleanCategory.includes("broadband") ||
+    cleanCategory.includes("wifi") ||
+    cleanCategory.includes("subscription") ||
+    cleanCategory.includes("insurance") ||
+    cleanCategory.includes("water") ||
+    cleanCategory.includes("gas") ||
+    cleanCategory.includes("tax") ||
+    cleanCategory.includes("loan")
+  ) {
+    return "bills";
+  }
+
+  if (
+    cleanCategory.includes("groc") ||
+    cleanCategory.includes("supermarket") ||
+    cleanCategory.includes("mart") ||
+    cleanCategory.includes("blinkit") ||
+    cleanCategory.includes("zepto") ||
+    cleanCategory.includes("bigbasket") ||
+    cleanCategory.includes("vegetable") ||
+    cleanCategory.includes("fruit") ||
+    cleanCategory.includes("milk") ||
+    cleanCategory.includes("dairy") ||
+    cleanCategory.includes("provision")
+  ) {
+    return "grocery";
+  }
+
+  if (
+    cleanCategory.includes("food") ||
+    cleanCategory.includes("dining") ||
+    cleanCategory.includes("restaurant") ||
+    cleanCategory.includes("eating") ||
+    cleanCategory.includes("cafe") ||
+    cleanCategory.includes("bakery") ||
+    cleanCategory.includes("coffee") ||
+    cleanCategory.includes("tea") ||
+    cleanCategory.includes("zomato") ||
+    cleanCategory.includes("swiggy") ||
+    cleanCategory.includes("meal") ||
+    cleanCategory.includes("snack") ||
+    cleanCategory.includes("tiffen")
+  ) {
+    return "food";
+  }
+
+  if (
+    cleanCategory.includes("shop") ||
+    cleanCategory.includes("cloth") ||
+    cleanCategory.includes("apparel") ||
+    cleanCategory.includes("fashion") ||
+    cleanCategory.includes("flipkart") ||
+    cleanCategory.includes("amazon") ||
+    cleanCategory.includes("myntra") ||
+    cleanCategory.includes("trends") ||
+    cleanCategory.includes("footwear") ||
+    cleanCategory.includes("store") ||
+    cleanCategory.includes("mall")
+  ) {
+    return "shopping";
+  }
+
+  if (
+    cleanCategory.includes("trav") ||
+    cleanCategory.includes("transport") ||
+    cleanCategory.includes("commute") ||
+    cleanCategory.includes("fuel") ||
+    cleanCategory.includes("petrol") ||
+    cleanCategory.includes("diesel") ||
+    cleanCategory.includes("uber") ||
+    cleanCategory.includes("ola") ||
+    cleanCategory.includes("rapido") ||
+    cleanCategory.includes("cab") ||
+    cleanCategory.includes("taxi") ||
+    cleanCategory.includes("ride") ||
+    cleanCategory.includes("bus") ||
+    cleanCategory.includes("flight") ||
+    cleanCategory.includes("train") ||
+    cleanCategory.includes("ticket") ||
+    cleanCategory.includes("toll") ||
+    cleanCategory.includes("auto")
+  ) {
+    return "travel";
+  }
+
+  if (
+    cleanCategory.includes("heal") ||
+    cleanCategory.includes("med") ||
+    cleanCategory.includes("pharmacy") ||
+    cleanCategory.includes("apollo") ||
+    cleanCategory.includes("doctor") ||
+    cleanCategory.includes("hospital") ||
+    cleanCategory.includes("clinic") ||
+    cleanCategory.includes("lab") ||
+    cleanCategory.includes("diagnostic")
+  ) {
+    return "health";
+  }
+
+  if (
+    cleanCategory.includes("fun") ||
+    cleanCategory.includes("game") ||
+    cleanCategory.includes("movie") ||
+    cleanCategory.includes("cinema") ||
+    cleanCategory.includes("entertainment") ||
+    cleanCategory.includes("netflix") ||
+    cleanCategory.includes("hotstar") ||
+    cleanCategory.includes("spotify") ||
+    cleanCategory.includes("party") ||
+    cleanCategory.includes("event")
+  ) {
+    return "fun";
+  }
 
   return "uncategorized";
+}
+
+export function matchCategoryFromExport(
+  categoryStr: string,
+  availableCategories: Array<{ id: string; name: string; emoji?: string }> = []
+): string {
+  return matchCategoryDynamic(categoryStr, availableCategories);
 }
 
 export function parseDateInfo(raw: string, defaultSource: "receipt" | "ocr" | "sms" | "csv" | "user" = "receipt"): {
@@ -530,7 +682,10 @@ export const MERCHANT_VARIANTS = ["merchant", "description", "narration", "vendo
 export const DEBIT_VARIANTS = ["debit", "withdrawal", "spent", "expense"];
 export const CREDIT_VARIANTS = ["credit", "deposit", "income"];
 export const AMOUNT_VARIANTS = ["amount", "value", "money", "transaction amount"];
-export const CATEGORY_VARIANTS = ["category", "expense type", "group", "bucket", "icon"];
+export const CATEGORY_VARIANTS = [
+  "category", "categories", "category name", "expense category", "expense type",
+  "group", "bucket", "tag", "tags", "icon", "type", "particulars category"
+];
 export const NOTES_VARIANTS = ["notes", "comment", "memo", "remark", "reason"];
 export const PAYMENT_APP_VARIANTS = ["payment app", "payment method", "app", "source", "account"];
 
@@ -555,7 +710,8 @@ export const autoDetectColumns = (headers: string[]): ColumnMapping => {
 export function processCsvRowsToCandidates(
   rows: any[],
   mapping: ColumnMapping,
-  existingTxs: Transaction[] = []
+  existingTxs: Transaction[] = [],
+  availableCategories: Array<{ id: string; name: string; emoji?: string }> = []
 ): ParseImportResult {
   const candidates: UnifiedImportCandidate[] = [];
   const skipped: SkippedImportItem[] = [];
@@ -572,7 +728,7 @@ export function processCsvRowsToCandidates(
 
     const categoryRaw = mapping.category
       ? String(row[mapping.category] || "")
-      : String(row["Category"] || row["category"] || row["Icon"] || row["icon"] || "");
+      : String(row["Category"] || row["category"] || row["Category Name"] || row["Categories"] || row["Icon"] || row["icon"] || "");
 
     // 1. Credit Column Check -> Skip Income
     if (creditRaw) {
@@ -625,7 +781,7 @@ export function processCsvRowsToCandidates(
       existingTxs
     );
 
-    const matchedCat = matchCategoryFromExport(categoryRaw);
+    const matchedCat = matchCategoryDynamic(categoryRaw, availableCategories);
     const categoryId = matchedCat !== "uncategorized" ? matchedCat : predictCategory(merchantClean);
 
     let candidateConfidence = 0.95;
@@ -674,7 +830,8 @@ export function processCsvRowsToCandidates(
 export function extractTransactionsFromText(
   rawText: string,
   existingTxs: Transaction[] = [],
-  defaultSourceType: "Text" | "Image Scan" = "Text"
+  defaultSourceType: "Text" | "Image Scan" = "Text",
+  availableCategories: Array<{ id: string; name: string; emoji?: string }> = []
 ): ParseImportResult {
   const candidates: UnifiedImportCandidate[] = [];
   const skipped: SkippedImportItem[] = [];
@@ -699,7 +856,7 @@ export function extractTransactionsFromText(
 
       const dateInfo = parseDateInfo(rawDate, "csv");
       const amount = parseAmount(amountRaw);
-      const matchedCat = matchCategoryFromExport(catRaw);
+      const matchedCat = matchCategoryDynamic(catRaw, availableCategories);
       const categoryId = matchedCat !== "uncategorized" ? matchedCat : predictCategory(merchant);
 
       if (amount > 0) {
@@ -759,12 +916,15 @@ export function extractTransactionsFromText(
           ? "pending"
           : "confirmed";
 
+      const matchedCatInLine = matchCategoryDynamic(line, availableCategories);
+      const categoryId = matchedCatInLine !== "uncategorized" ? matchedCatInLine : predictCategory(res.merchant);
+
       candidates.push({
         id: `import-${Date.now()}-${count}`,
         merchant: res.merchant || "Payment",
         amount: res.amount,
         timestamp: dateInfo.timestamp,
-        categoryId: predictCategory(res.merchant),
+        categoryId,
         paymentApp: defaultSourceType === "Image Scan" ? "Image Scan" : "Pasted Text",
         sourceType: defaultSourceType,
         debitOrExpense: true,

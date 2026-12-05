@@ -208,5 +208,37 @@ describe("Unified Import Pipeline Test Suite", () => {
       expect(result.candidates[2].categoryId).toBe("travel");
       expect(result.candidates[2].amount).toBe(22);
     });
+
+    test("Pico CSV export re-imports categories dynamically including custom and standard categories", () => {
+      const mockCategories = [
+        { id: "food", name: "Food & Dining", emoji: "food" },
+        { id: "travel", name: "Travel", emoji: "travel" },
+        { id: "bills", name: "Bills & Utilities", emoji: "bills" },
+        { id: "cat-gym", name: "Gym & Fitness", emoji: "fitness" },
+      ];
+
+      const csvRows = [
+        { Date: "2026-10-01T10:00:00.000Z", Merchant: "Zomato", Category: "Food & Dining", Amount: "450", "Payment App": "PhonePe" },
+        { Date: "2026-10-02T10:00:00.000Z", Merchant: "Uber", Category: "Travel", Amount: "250", "Payment App": "GPay" },
+        { Date: "2026-10-03T10:00:00.000Z", Merchant: "Cult Fit", Category: "Gym & Fitness", Amount: "1500", "Payment App": "UPI" },
+      ];
+
+      const mapping = {
+        date: "Date",
+        merchant: "Merchant",
+        debit: null,
+        credit: null,
+        amount: "Amount",
+        category: "Category",
+        notes: null,
+        paymentApp: "Payment App",
+      };
+
+      const result = processCsvRowsToCandidates(csvRows, mapping, [], mockCategories);
+      expect(result.candidates.length).toBe(3);
+      expect(result.candidates[0].categoryId).toBe("food");
+      expect(result.candidates[1].categoryId).toBe("travel");
+      expect(result.candidates[2].categoryId).toBe("cat-gym");
+    });
   });
 });

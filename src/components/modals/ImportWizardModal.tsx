@@ -74,7 +74,7 @@ export function ImportWizardModal({
   initialMapping,
 }: ImportWizardModalProps) {
   const insets = useSafeAreaInsets();
-  const { transactions, importTransactions, undoImportSession } = useMoneyStore();
+  const { transactions, categories, importTransactions, undoImportSession } = useMoneyStore();
 
   const [step, setStep] = useState<Step>(initialStep);
   const [sourceType, setSourceType] = useState<"CSV" | "Text" | "Excel" | "Image Scan">(initialSourceType);
@@ -126,7 +126,7 @@ export function ImportWizardModal({
       setFileName(file.name);
 
       const { text } = await recognizeImageText(file.uri);
-      const parsed = extractTransactionsFromText(text, [], "Image Scan");
+      const parsed = extractTransactionsFromText(text, [], "Image Scan", categories);
 
       if (parsed.candidates.length === 0) {
         setLoading(false);
@@ -250,7 +250,7 @@ export function ImportWizardModal({
           }
         });
       } else {
-        const result = extractTransactionsFromText(rawText, transactions, "Text");
+        const result = extractTransactionsFromText(rawText, transactions, "Text", categories);
         setParsedTransactions(result.candidates.map(candidateToTransaction));
         setSkippedItems(result.skipped);
         setSourceType("Text");
@@ -267,7 +267,7 @@ export function ImportWizardModal({
         return;
     }
 
-    const result = processCsvRowsToCandidates(rows, mapping, transactions);
+    const result = processCsvRowsToCandidates(rows, mapping, transactions, categories);
     setParsedTransactions(result.candidates.map(candidateToTransaction));
     setSkippedItems(result.skipped);
     setStep("PREVIEW");
