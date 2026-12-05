@@ -20,6 +20,7 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
   const {
     transactions,
     updateTransaction,
+    deleteDiscardedTransactions,
     getCategoryById,
   } = useMoneyStore();
 
@@ -91,7 +92,7 @@ export function ReviewInboxScreen({ onBack }: { onBack: () => void }) {
           text: "Delete all",
           style: "destructive",
           onPress: async () => {
-            await transactionRepository.removeAllDiscarded();
+            await deleteDiscardedTransactions();
             setShowDiscarded(false);
           },
         },

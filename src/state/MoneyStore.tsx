@@ -107,6 +107,7 @@ type MoneyStoreValue = {
   undoImportSession: (sessionId: string) => void;
   updateTransaction: (id: string, input: UpdateTransactionInput) => void;
   deleteTransaction: (id: string) => void;
+  deleteDiscardedTransactions: () => Promise<void>;
   addCategory: (input: AddCategoryInput) => void;
   updateCategory: (id: string, input: AddCategoryInput) => void;
   deleteCategory: (id: string) => void;
@@ -826,6 +827,12 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
     transactionRepository.remove(id);
   };
 
+  const deleteDiscardedTransactions = async () => {
+    await transactionRepository.removeAllDiscarded();
+    const updated = await transactionRepository.getAll();
+    setTransactions(updated);
+  };
+
   const addCategory = (input: AddCategoryInput) => {
     const name = input.name.trim();
     if (name.length < 2) {
@@ -1002,6 +1009,7 @@ export function MoneyStoreProvider({ children }: { children: ReactNode }) {
       undoImportSession,
       updateTransaction,
       deleteTransaction,
+      deleteDiscardedTransactions,
       addCategory,
       updateCategory,
       deleteCategory,
